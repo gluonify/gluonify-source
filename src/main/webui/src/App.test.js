@@ -25,7 +25,7 @@ function mockApi(routes) {
   })
 }
 const signIn = () => auth.setToken('abc.def.ghi')
-const platform = { envName: 'SBX', envNode: '1', store: 'memory', storeReady: true, services: { gdown: 'http://x' }, webhooks: { accepted: 2, duplicates: 1 }, webhookOpen: true }
+const platform = { envName: 'SBX', envNode: '1', store: 'memory', storeReady: true, services: { gdown: 'https://x' }, webhooks: { accepted: 2, duplicates: 1 }, webhookOpen: true }
 
 describe('gluonify-source UI', () => {
   beforeEach(() => { sessionStorage.clear(); auth.forget(); signIn(); setLanguage('en'); localStorage.clear() })
@@ -170,7 +170,7 @@ describe('brand logo and header', () => {
 })
 
 describe('documents (Crystallon)', () => {
-  const on = { ...platform, documents: true, services: { charm: 'http://c', crystallon: 'http://k' } }
+  const on = { ...platform, documents: true, services: { charm: 'https://c', crystallon: 'https://k' } }
   const notes = { 'GET /api/notes': { status: 200, body: [] }, 'GET /api/platform': { status: 200, body: on } }
   let saved, urls
 
@@ -343,7 +343,7 @@ describe('sign-in with Charm (authorization code + PKCE)', () => {
   it('back from Charm: the code is exchanged at the token endpoint, then the notes are shown with the name and Sign out', async () => {
     sessionStorage.setItem('gluonify-source-pkce', JSON.stringify({ verifier: 'v'.repeat(64), state: 's1', returnTo: '/' }))
     loc.search = '?code=c1&state=s1'
-    const jwt = 'x.' + btoa(JSON.stringify({ name: 'Ada (acme)', roles: ['source:read', 'source:write'], exp: Math.floor(Date.now() / 1000) + 3600 })).replace(/=+$/, '') + '.y'
+    const jwt = 'x.' + btoa(JSON.stringify({ name: 'Ada (acme)', roles: ['source:read', 'source:write'], exp: Math.floor(Date.now() / 1000) + 3600 })).replaceAll('=', '') + '.y'
     mockApi({
       'POST https://gluonify.lan/token': { status: 200, body: { access_token: jwt, id_token: 'id.t.k', refresh_token: 'r1', expires_in: 3600 } },
       'GET /api/notes': { status: 200, body: [{ id: '1', title: 'First', body: 'x', createdAt: '2026-10-05T10:00:00Z', author: 'ada' }] },
