@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import io.gluonify.plasma.usage.ProcessUsage;
 import io.gluonify.plasma.usage.UsageContractTests;
 import io.gluonify.plasma.usage.UsageContributor;
+import io.gluonify.plasma.usage.UsageReport;
 import io.gluonify.plasma.usage.UsageResource;
 import io.quarkus.security.runtime.QuarkusPrincipal;
 import io.quarkus.security.runtime.QuarkusSecurityIdentity;
@@ -61,8 +62,8 @@ class UsageContractTest extends UsageContractTests {
     @BeforeEach
     void mockProc() {
         List<UsageContributor> contributors = List.of();
-        QuarkusMock.installMockForType(new UsageResource(new ProcessUsage(fakeProc(), Path.of("/nonexistent"), 100, System::currentTimeMillis, 0, () -> 1),
-                System::currentTimeMillis, () -> contributors, "source", "0.0.0-test", null, "n-test"), UsageResource.class);
+        QuarkusMock.installMockForType(new UsageResource(new ProcessUsage(new ProcessUsage.Roots(fakeProc(), Path.of("/nonexistent")), 100, System::currentTimeMillis, 0, () -> 1),
+                System::currentTimeMillis, () -> contributors, new UsageReport.Identity("source", "0.0.0-test", null, "n-test")), UsageResource.class);
     }
 
     @AfterEach
