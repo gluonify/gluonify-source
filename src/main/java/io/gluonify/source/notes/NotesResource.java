@@ -34,6 +34,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 @Consumes(MediaType.APPLICATION_JSON)
 @Tag(name = "Notes")
 public class NotesResource {
+    private static final Map<String, String> UNKNOWN = Map.of("error", "unknown note");
     private final NoteStore store;
 
     @Inject
@@ -53,7 +54,7 @@ public class NotesResource {
     @RolesAllowed("source:read")
     @Operation(summary = "One note")
     public Response get(@PathParam("id") final String id) {
-        return store.get(id).map(n -> Response.ok(n).build()).orElseGet(() -> Response.status(404).entity(Map.of("error", "note inconnue")).build());
+        return store.get(id).map(n -> Response.ok(n).build()).orElseGet(() -> Response.status(404).entity(UNKNOWN).build());
     }
 
     @POST
@@ -70,6 +71,6 @@ public class NotesResource {
     @RolesAllowed("source:write")
     @Operation(summary = "Deletes a note")
     public Response delete(@PathParam("id") final String id) {
-        return store.delete(id) ? Response.noContent().build() : Response.status(404).entity(Map.of("error", "note inconnue")).build();
+        return store.delete(id) ? Response.noContent().build() : Response.status(404).entity(UNKNOWN).build();
     }
 }

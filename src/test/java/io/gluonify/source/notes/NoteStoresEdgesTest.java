@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.io.UncheckedIOException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,6 +32,13 @@ class NoteStoresEdgesTest {
         final var uri = (jakarta.ws.rs.core.UriInfo) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {jakarta.ws.rs.core.UriInfo.class},
                 (p, m, a) -> jakarta.ws.rs.core.UriBuilder.fromUri("http://localhost/api/notes"));
         assertEquals("", ((Note) resource.create(new NewNote("T", "b"), anonymous, uri).getEntity()).author());
+    }
+
+    @Test
+    void anUnknownNoteIsRefusedInEnglish() {
+        final var resource = new NotesResource(new MemoryNoteStore());
+        assertEquals(Map.of("error", "unknown note"), resource.get("none").getEntity());
+        assertEquals(Map.of("error", "unknown note"), resource.delete("none").getEntity());
     }
 
     @Test

@@ -3,18 +3,28 @@ package io.gluonify.source.platform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import io.gluonify.plasma.services.GluonifyServicesException;
+import io.gluonify.source.RawServer;
 import io.gluonify.source.TestConfig;
 import io.gluonify.source.documents.Documents;
 import io.gluonify.source.notes.GraphNoteStore;
 import io.gluonify.source.notes.MemoryNoteStore;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import org.jboss.logmanager.ExtLogRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -121,5 +131,78 @@ class PlatformEdgesTest {
             throw new AssertionError("the ledger must not be called");
         });
         assertEquals(400, hook.receive("k", "  ", "w", "1", "{}").getStatus());
+    }
+
+    /** The answer of a ping to an application at this address. */
+    private static jakarta.ws.rs.core.Response ping(final String url) {
+        return resource(Map.of(), documents(false), Map.of("GLUONIFY_SERVICE_APP_URL", url)).ping("app");
+    }
+
+    @Test
+    void aPingWhoseBodyStallsFailsLikeAnUnreachableApplication() throws Exception {
+        try (RawServer other = new RawServer(RawServer.STALLED)) {
+            // the deadline of a ping is 5 s: the margin is for a slow machine
+            final var answer = assertTimeoutPreemptively(Duration.ofSeconds(30), () -> ping(other.url()));
+            assertEquals(502, answer.getStatus());
+            assertEquals(Map.of("error", "application unreachable: no complete answer in time"), answer.getEntity());
+        }
+    }
+
+    @Test
+    void aPingAnswerLargerThanAHealthDocumentIsNotReadWhole() throws Exception {
+        try (RawServer other = new RawServer(RawServer.ok("x".repeat(65_537)))) {
+            assertEquals(502, ping(other.url()).getStatus());
+        }
+        try (RawServer other = new RawServer(RawServer.ok("x".repeat(65_536)))) {
+            assertEquals(200, ping(other.url()).getStatus(), "64 KiB are accepted");
+        }
+    }
+
+    @Test
+    void aFailedPingTellsTheClientNeitherTheExceptionNorAnAddress() throws Exception {
+        final Map<String, String> expected = Map.of("error", "application unreachable: the connection or the exchange failed");
+        assertEquals(expected, ping("http://127.0.0.1:1").getEntity());
+        final Records log = new Records();
+        final Logger logger = Logger.getLogger(PlatformResource.class.getName());
+        logger.addHandler(log);
+        try (RawServer other = new RawServer("made-up-token at 10.200.0.4\r\n\r\n")) { // the JDK's exception quotes this line
+            final var answer = ping(other.url());
+            assertEquals(502, answer.getStatus());
+            assertEquals(expected, answer.getEntity());
+        } finally {
+            logger.removeHandler(log);
+        }
+        assertEquals(1, log.lines.size(), "the failure is logged once");
+        assertTrue(log.lines.getFirst().startsWith("ping of the application app failed: java."), log.lines.getFirst());
+        assertFalse(log.lines.getFirst().contains("made-up-token"), "the log names the exception's class, not its text");
+    }
+
+    @Test
+    void theRefusalsOfThePlatformAndOfTheWebhookAreInEnglish() {
+        assertEquals(Map.of("error", "invalid application name"), resource(Map.of(), documents(false), Map.of()).ping("Not.Valid").getEntity());
+        final var hook = new WebhookResource(TestConfig.of(Map.of("webhook.key", "k")), new MemoryEventLedger());
+        assertEquals(Map.of("error", "missing X-Gluonify-Event-Id"), hook.receive("k", null, "w", "1", "{}").getEntity());
+        assertEquals(Map.of("error", "unreadable JSON"), hook.receive("k", "e", "w", "1", "{").getEntity());
+    }
+
+    /** Collects the log lines, formatted; a record never carries the exception itself, whose stack trace would print its text. */
+    private static final class Records extends Handler {
+        private final List<String> lines = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void publish(final LogRecord logRecord) {
+            assertNull(logRecord.getThrown());
+            lines.add(ExtLogRecord.wrap(logRecord).getFormattedMessage());
+        }
+
+        @Override
+        public void flush() {
+            // nothing buffered
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
+        }
     }
 }

@@ -59,13 +59,13 @@ public class WebhookResource {
         String expected = config.webhook().key().orElse("");
         if (expected.isBlank()) return Response.status(404).build(); // receiver closed as long as no key is configured
         if (key == null || !MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8))) return Response.status(401).entity(Map.of(ERROR, "invalid key")).build();
-        if (eventId == null || eventId.isBlank()) return Response.status(400).entity(Map.of(ERROR, "X-Gluonify-Event-Id manquant")).build();
+        if (eventId == null || eventId.isBlank()) return Response.status(400).entity(Map.of(ERROR, "missing X-Gluonify-Event-Id")).build();
         JsonNode json;
         try {
             json = MAPPER.readTree(body);
         } catch (RuntimeException _) {
             // an unreadable body will not fix itself by replaying: 4XX (Photon will replay it according to its policy, then dead-letter it)
-            return Response.status(400).entity(Map.of(ERROR, "JSON illisible")).build();
+            return Response.status(400).entity(Map.of(ERROR, "unreadable JSON")).build();
         }
         if (!ledger.firstSeen(eventId)) { // atomic across replicas
             duplicates.incrementAndGet();

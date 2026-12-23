@@ -2,11 +2,15 @@ package io.gluonify.source.notes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import io.gluonify.source.RawServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -109,11 +113,39 @@ class GraphNoteStoreTest {
     void anInterruptedCallFailsAndKeepsTheInterruptFlag() {
         Thread.currentThread().interrupt();
         try {
-            final var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> store().list());
+            final var e = assertThrows(IllegalStateException.class, () -> store().list());
             assertEquals("interrupted", e.getMessage());
             assertTrue(Thread.currentThread().isInterrupted());
         } finally {
             Thread.interrupted();
         }
+    }
+
+    @Test
+    void anAnswerWhoseBodyStallsFailsLikeAnUnreachableGdown() throws Exception {
+        try (RawServer stalled = new RawServer(RawServer.STALLED)) {
+            final GraphNoteStore g = new GraphNoteStore(stalled.url(), "source", "notes", "pw");
+            // the deadline of a query is 10 s: the margin is for a slow machine
+            final var e = assertTimeoutPreemptively(Duration.ofSeconds(40), () -> assertThrows(IllegalStateException.class, g::list));
+            assertTrue(e.getMessage().startsWith("Gdown unreachable: "), e.getMessage());
+        }
+    }
+
+    @Test
+    void theLargestListOfNotesIsRead() {
+        final String controls = "\\u0001".repeat(4_000); // six bytes a character, the longest JSON form
+        final String row = "[\"1\",\"" + "\\u0001".repeat(120) + "\",\"" + controls + "\",\"2026-10-05T10:00:00Z\",\"ada\"]";
+        reply = "{\"columns\":[],\"rows\":[" + String.join(",", java.util.Collections.nCopies(200, row)) + "]}";
+        final List<Note> notes = store().list();
+        assertEquals(200, notes.size());
+        assertEquals(4_000, notes.getFirst().body().length());
+    }
+
+    @Test
+    void anAnswerLargerThanAnyListOfNotesIsRefused() {
+        reply = "{\"columns\":[],\"rows\":[]}" + " ".repeat(8 * 1024 * 1024);
+        final GraphNoteStore g = store();
+        final var e = assertThrows(IllegalStateException.class, g::list);
+        assertTrue(e.getMessage().startsWith("Gdown unreachable: "), e.getMessage());
     }
 }

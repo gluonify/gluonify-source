@@ -1,6 +1,7 @@
 package io.gluonify.source.notes;
 
 import io.gluonify.plasma.services.GluonifyTls;
+import io.gluonify.source.AnswerDeadline;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Notes in <b>Gdown</b>, the platform's graph database, through its HTTP API: {@code POST <url>/db/<base>/query} avec {@code {"statement": "...", "parameters": {...}}}
+ * Notes in <b>Gdown</b>, the platform's graph database, through its HTTP API: {@code POST <url>/db/<base>/query} with {@code {"statement": "...", "parameters": {...}}}
  * and basic authentication (a local Gdown account, see the README: creating the database and the account). Response: {@code {"columns": [...], "rows": [[...], ...]}}.
  *
  * <p>Gdown's address is not hard-coded: the platform provides it through {@code GLUONIFY_SERVICE_GDOWN_URL} if the application is deployed with {@code "uses": ["gdown"]}.
@@ -35,6 +36,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 public class GraphNoteStore implements NoteStore {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** Largest answer read. The largest one here is the list: 200 notes of 4,120 characters, six bytes each at worst in JSON, about 5 MB. Raise it with your own data. */
+    private static final long MAX_ANSWER_BYTES = 8 * 1024 * 1024L;
 
     private final String url;
     private final String database;
@@ -114,7 +117,8 @@ public class GraphNoteStore implements NoteStore {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url + "/db/" + database + "/query")).timeout(Duration.ofSeconds(10))
                     .header("Authorization", auth).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body), StandardCharsets.UTF_8)).build();
-            HttpResponse<String> r = client().send(req, HttpResponse.BodyHandlers.ofString());
+            // 10 s for the whole answer, body included (the JDK's own timeout ends with the headers)
+            HttpResponse<String> r = AnswerDeadline.send(client(), req, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_ANSWER_BYTES));
             if (r.statusCode() / 100 != 2) throw new IllegalStateException("Gdown : HTTP " + r.statusCode() + " " + r.body());
             return MAPPER.readTree(r.body());
         } catch (IOException e) {
