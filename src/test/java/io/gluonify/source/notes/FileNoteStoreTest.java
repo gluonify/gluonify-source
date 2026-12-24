@@ -20,13 +20,13 @@ class FileNoteStoreTest {
     Path dir;
 
     @Test
-    void creerListerLireSupprimer() throws Exception {
+    void createListReadDelete() throws Exception {
         FileNoteStore s = new FileNoteStore(dir.resolve("notes"));
-        Note a = s.create(new NewNote("A", "premier"), "ada");
+        Note a = s.create(new NewNote("A", "first"), "ada");
         Thread.sleep(3);
         Note b = s.create(new NewNote("B", null), "bob");
         assertEquals(List.of(b.id(), a.id()), s.list().stream().map(Note::id).toList(), "most recent first");
-        assertEquals("premier", s.get(a.id()).orElseThrow().body());
+        assertEquals("first", s.get(a.id()).orElseThrow().body());
         assertEquals("", s.get(b.id()).orElseThrow().body(), "a missing body becomes empty");
         assertTrue(s.delete(a.id()));
         assertFalse(s.delete(a.id()));
@@ -34,18 +34,18 @@ class FileNoteStoreTest {
     }
 
     @Test
-    void uneAutreReplicaVoitLesNotes() {
+    void anotherReplicaSeesTheNotes() {
         // two instances on the same folder = two replicas of the application on /distributed/std
-        Path notes = dir.resolve("partage");
+        Path notes = dir.resolve("shared");
         FileNoteStore r1 = new FileNoteStore(notes), r2 = new FileNoteStore(notes);
-        Note n = r1.create(new NewNote("vue partout", "x"), "ada");
+        Note n = r1.create(new NewNote("seen everywhere", "x"), "ada");
         assertEquals(n.id(), r2.list().get(0).id());
         assertTrue(r2.delete(n.id()));
         assertTrue(r1.list().isEmpty());
     }
 
     @Test
-    void chaqueNoteEstUnNouveauFichierJamaisRenomme() throws Exception {
+    void everyNoteIsANewFileNeverRenamed() throws Exception {
         FileNoteStore s = new FileNoteStore(dir);
         s.create(new NewNote("A", "x"), "ada");
         s.create(new NewNote("B", "y"), "ada");
@@ -58,16 +58,16 @@ class FileNoteStoreTest {
     }
 
     @Test
-    void unFichierIllisibleOuPartielEstIgnore() throws Exception {
+    void aPartialOrCorruptFileIsIgnored() throws Exception {
         FileNoteStore s = new FileNoteStore(dir);
-        Note ok = s.create(new NewNote("bonne", "x"), "ada");
-        Files.writeString(dir.resolve("9999999999999-00000000-0000-0000-0000-000000000000.json"), "{pas du json");
+        Note ok = s.create(new NewNote("good", "x"), "ada");
+        Files.writeString(dir.resolve("9999999999999-00000000-0000-0000-0000-000000000000.json"), "{not json");
         Files.writeString(dir.resolve("9999999999998-00000000-0000-0000-0000-000000000001.json"), "{\"id\":\"a\"}");
         assertEquals(List.of(ok.id()), s.list().stream().map(Note::id).toList());
     }
 
     @Test
-    void unIdentifiantNEstJamaisUnChemin() throws Exception {
+    void anIdentifierIsNeverAPath() throws Exception {
         FileNoteStore s = new FileNoteStore(dir.resolve("notes"));
         Files.writeString(dir.resolve("secret.json"), "{}");
         for (String evil : new String[] {"../secret", "..%2Fsecret", "/etc/passwd", "", "x", "0000000000000-../../secret"}) {
@@ -78,11 +78,11 @@ class FileNoteStoreTest {
     }
 
     @Test
-    void pretSiLeDossierEstUtilisable() throws Exception {
+    void readyWhenTheFolderIsUsable() throws Exception {
         assertTrue(new FileNoteStore(dir.resolve("a/b/c")).ready(), "the folder is created");
-        Path file = dir.resolve("fichier");
+        Path file = dir.resolve("file");
         Files.writeString(file, "x");
-        assertFalse(new FileNoteStore(file.resolve("sous")).ready(), "under a file: impossible");
+        assertFalse(new FileNoteStore(file.resolve("under")).ready(), "under a file: impossible");
     }
 
     @Test

@@ -26,7 +26,7 @@ class EventLedgerTest {
     Path dir;
 
     @Test
-    void memoireUnSeulGagnant() {
+    void memoryHasOneWinner() {
         MemoryEventLedger l = new MemoryEventLedger(Clock.systemUTC());
         assertEquals(Claim.PROCESS, l.claim("e1"));
         assertEquals(Claim.IN_PROGRESS, l.claim("e1"));
@@ -34,7 +34,7 @@ class EventLedgerTest {
     }
 
     @Test
-    void fichiersDeuxReplicasSurLeMemeDossierUnSeulGagnant() throws Exception {
+    void filesOfTwoReplicasInTheSameFolderHaveOneWinner() throws Exception {
         Path events = dir.resolve("events");
         List<FileEventLedger> replicas = List.of(new FileEventLedger(events, Clock.systemUTC()), new FileEventLedger(events, Clock.systemUTC()));
         AtomicInteger wins = new AtomicInteger();
@@ -55,7 +55,7 @@ class EventLedgerTest {
         go.countDown();
         for (Thread t : ts) t.join();
         assertEquals(1, wins.get(), "exactly one winner for the same event id");
-        assertEquals(Claim.PROCESS, replicas.get(0).claim("autre"), "another event is independent");
+        assertEquals(Claim.PROCESS, replicas.get(0).claim("other"), "another event is independent");
         try (var s = Files.list(events)) {
             assertTrue(s.allMatch(p -> p.getFileName().toString().matches("[0-9a-f]{64}\\.1\\.received")), "the identifier never becomes a file name");
         }
@@ -63,7 +63,7 @@ class EventLedgerTest {
 
     // --- Gdown, against a fake: the first CREATE succeeds, the next ones are refused by the uniqueness constraint ---
     @Test
-    void graphContrainteCreeeUneFoisEtDoublonRefuse() throws Exception {
+    void graphConstraintIsCreatedOnceAndADuplicateRefused() throws Exception {
         ConcurrentLinkedQueue<String> statements = new ConcurrentLinkedQueue<>();
         AtomicInteger creates = new AtomicInteger();
         HttpServer gdown = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -96,7 +96,7 @@ class EventLedgerTest {
     }
 
     @Test
-    void graphUneErreurAutreQuUnDoublonEstPropagee() throws Exception {
+    void aGraphErrorOtherThanADuplicateGoesUp() throws Exception {
         HttpServer gdown = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         gdown.createContext("/", ex -> {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);

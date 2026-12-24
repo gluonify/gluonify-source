@@ -33,35 +33,35 @@ class PlatformResourceTest {
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read"})
-    void forme() {
+    void shape() {
         given().when().get("/api/platform").then().statusCode(200).body("store", is("memory")).body("storeReady", is(true)).body("webhookOpen", is(false)).body("documents", is(false))
                 .body("webhooks.accepted", is(0)).body("webhooks.duplicates", is(0));
     }
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read"}) // info() is protected by @RolesAllowed even when called directly
-    void lesVariablesDeLaPlateformeSontLues() {
+    void theVariablesOfThePlatformAreRead() {
         PlatformResource platform = withEnv(Map.of("GLUONIFY_ENVIRONMENT", "SBX", "GLUONIFY_REPLICA", "2", "GLUONIFY_SELF_URL", "http://10.0.0.5:20003",
-                "GLUONIFY_SERVICE_GDOWN_URL", "http://10.200.0.2:7474", "GLUONIFY_SERVICE_PHOTON_URL", "http://10.200.0.4:8080", "APP_GLUONIFY_GDOWN_PASSWORD", "secret-qui-ne-doit-jamais-sortir", "PATH", "/usr/bin"));
+                "GLUONIFY_SERVICE_GDOWN_URL", "http://10.200.0.2:7474", "GLUONIFY_SERVICE_PHOTON_URL", "http://10.200.0.4:8080", "APP_GLUONIFY_GDOWN_PASSWORD", "value-that-must-never-come-out", "PATH", "/usr/bin"));
         Map<String, Object> i = platform.info();
         assertEquals("SBX", i.get("envName"));
         assertEquals("2", i.get("envNode"));
         assertEquals("http://10.0.0.5:20003", i.get("selfUrl"));
         assertEquals(Map.of("gdown", "http://10.200.0.2:7474", "photon", "http://10.200.0.4:8080"), i.get("services"));
-        assertEquals(false, i.toString().contains("secret-qui-ne-doit-jamais-sortir"), "no secret value is returned");
+        assertEquals(false, i.toString().contains("value-that-must-never-come-out"), "no secret value is returned");
     }
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read"})
-    void appelDeServiceASeulementPourLesApplicationsDeclarees() {
+    void aServiceIsCalledOnlyWhenItIsDeclared() {
         PlatformResource platform = withEnv(Map.of("GLUONIFY_SERVICE_PHOTON_URL", "http://127.0.0.1:1"));
-        assertEquals(404, platform.ping("inconnue").getStatus());
-        assertEquals(400, platform.ping("Pas.Valide").getStatus());
+        assertEquals(404, platform.ping("unknown").getStatus());
+        assertEquals(400, platform.ping("Not.Valid").getStatus());
         assertEquals(502, platform.ping("photon").getStatus()); // declared but unreachable (port 1)
     }
 
     @Test
-    void sansJetonFerme() {
+    void closedWithoutAToken() {
         given().when().get("/api/platform").then().statusCode(401);
         given().when().get("/api/platform/ping/photon").then().statusCode(401);
     }

@@ -48,25 +48,25 @@ class GraphNoteStoreTest {
     }
 
     GraphNoteStore store() {
-        return new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort() + "/", "source", "notes", "mot-de-passe");
+        return new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort() + "/", "source", "notes", "test-value");
     }
 
     @Test
-    void creerEnvoieUneInstructionParametree() throws Exception {
-        Note n = store().create(new NewNote("T", "corps"), "ada");
+    void createSendsAParameterizedStatement() throws Exception {
+        Note n = store().create(new NewNote("T", "some text"), "ada");
         String[] req = seen.poll();
         assertEquals("/db/source/query", req[0]);
-        assertEquals("Basic " + Base64.getEncoder().encodeToString("notes:mot-de-passe".getBytes(StandardCharsets.UTF_8)), req[1]);
+        assertEquals("Basic " + Base64.getEncoder().encodeToString("notes:test-value".getBytes(StandardCharsets.UTF_8)), req[1]);
         JsonNode j = M.readTree(req[2]);
         assertTrue(j.get("statement").asString().startsWith("CREATE (:Note"));
-        assertFalse(j.get("statement").asString().contains("corps"), "never a value in the statement text (injection): everything goes through parameters");
-        assertEquals("corps", j.at("/parameters/body").asString());
+        assertFalse(j.get("statement").asString().contains("some text"), "never a value in the statement text (injection): everything goes through parameters");
+        assertEquals("some text", j.at("/parameters/body").asString());
         assertEquals(n.id(), j.at("/parameters/id").asString());
         assertEquals("ada", j.at("/parameters/author").asString());
     }
 
     @Test
-    void listerLitLesLignes() {
+    void listReadsTheRows() {
         reply = "{\"columns\":[\"n.id\",\"n.title\",\"n.body\",\"n.createdAt\",\"n.author\"],\"rows\":[[\"1\",\"A\",\"x\",\"2026-10-05T10:00:00Z\",\"ada\"],[\"2\",\"B\",null,\"2026-10-05T09:00:00Z\",null]]}";
         List<Note> l = store().list();
         assertEquals(2, l.size());
@@ -77,7 +77,7 @@ class GraphNoteStoreTest {
     }
 
     @Test
-    void lireUneNoteEtLaSupprimer() {
+    void readANoteThenDeleteIt() {
         reply = "{\"columns\":[\"n.id\",\"n.title\",\"n.body\",\"n.createdAt\",\"n.author\"],\"rows\":[[\"1\",\"A\",\"x\",\"2026-10-05T10:00:00Z\",\"ada\"]]}";
         assertEquals("A", store().get("1").orElseThrow().title());
         reply = "{\"columns\":[],\"rows\":[]}";
@@ -89,10 +89,10 @@ class GraphNoteStoreTest {
     }
 
     @Test
-    void pretSeulementSiGdownRepond() {
+    void readyOnlyWhenGdownAnswers() {
         assertTrue(store().ready());
         status = 500;
-        reply = "{\"error\":\"boum\"}";
+        reply = "{\"error\":\"boom\"}";
         assertFalse(store().ready());
         gdown.stop(0);
         assertFalse(store().ready(), "unreachable: not ready, without throwing");

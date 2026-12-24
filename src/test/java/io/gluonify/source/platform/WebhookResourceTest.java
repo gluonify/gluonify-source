@@ -13,12 +13,12 @@ import org.junit.jupiter.api.Test;
 
 /** The Photon webhook receiver, key configured: authentication, idempotence on X-Gluonify-Event-Id, rejections. */
 @QuarkusTest
-@TestProfile(WebhookResourceTest.AvecCle.class)
+@TestProfile(WebhookResourceTest.WithKey.class)
 class WebhookResourceTest {
-    public static class AvecCle implements QuarkusTestProfile {
+    public static class WithKey implements QuarkusTestProfile {
         @Override
         public Map<String, String> getConfigOverrides() {
-            return Map.of("source.webhook.key", "cle-de-test-photon");
+            return Map.of("source.webhook.key", "photon-test-value");
         }
     }
 
@@ -30,30 +30,30 @@ class WebhookResourceTest {
     }
 
     @Test
-    void cleAbsenteOuFausse() {
+    void aMissingOrWrongKeyIsRefused() {
         hook(null, "e1").body("{}").when().post("/hooks/events").then().statusCode(401);
-        hook("mauvaise", "e1").body("{}").when().post("/hooks/events").then().statusCode(401);
+        hook("wrong", "e1").body("{}").when().post("/hooks/events").then().statusCode(401);
     }
 
     @Test
-    void evenementAcquitteUneFoisPuisDoublonToujoursAcquitte() {
-        hook("cle-de-test-photon", "evt-A").body("{\"order\":{\"id\":42},\"x\":1}").when().post("/hooks/events").then().statusCode(200)
+    void anEventIsAcceptedOnceThenAcknowledgedAsADuplicate() {
+        hook("photon-test-value", "evt-A").body("{\"order\":{\"id\":42},\"x\":1}").when().post("/hooks/events").then().statusCode(200)
                 .body("status", is("accepted")).body("eventId", is("evt-A")).body("webhook", is("orders")).body("attempt", is("1")).body("fields", is(2));
         // "at least once": the same event comes back (lost acknowledgement) -> 200 too (otherwise Photon would replay endlessly), without redoing the work
-        hook("cle-de-test-photon", "evt-A").body("{\"order\":{\"id\":42},\"x\":1}").when().post("/hooks/events").then().statusCode(200).body("status", is("duplicate"));
-        hook("cle-de-test-photon", "evt-B").body("{}").when().post("/hooks/events").then().statusCode(200).body("status", is("accepted"));
+        hook("photon-test-value", "evt-A").body("{\"order\":{\"id\":42},\"x\":1}").when().post("/hooks/events").then().statusCode(200).body("status", is("duplicate"));
+        hook("photon-test-value", "evt-B").body("{}").when().post("/hooks/events").then().statusCode(200).body("status", is("accepted"));
     }
 
     @Test
-    void rejetsClairs() {
-        hook("cle-de-test-photon", null).body("{}").when().post("/hooks/events").then().statusCode(400);
-        hook("cle-de-test-photon", "evt-C").body("{pas du json").when().post("/hooks/events").then().statusCode(400);
+    void clearRefusals() {
+        hook("photon-test-value", null).body("{}").when().post("/hooks/events").then().statusCode(400);
+        hook("photon-test-value", "evt-C").body("{not json").when().post("/hooks/events").then().statusCode(400);
     }
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read"})
-    void lesCompteursSontVisiblesSurLaPageDePlateforme() {
-        hook("cle-de-test-photon", "evt-D").body("{}").when().post("/hooks/events").then().statusCode(200);
+    void theCountersAreShownOnThePlatformPage() {
+        hook("photon-test-value", "evt-D").body("{}").when().post("/hooks/events").then().statusCode(200);
         given().when().get("/api/platform").then().statusCode(200).body("webhookOpen", is(true)).body("webhooks.accepted", org.hamcrest.Matchers.greaterThanOrEqualTo(1));
     }
 }

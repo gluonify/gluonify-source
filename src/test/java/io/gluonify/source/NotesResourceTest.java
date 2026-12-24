@@ -22,21 +22,21 @@ import org.junit.jupiter.api.io.TempDir;
 @QuarkusTest
 class NotesResourceTest {
     @Test
-    void sansJetonL_apiEstFermee() {
+    void withoutATokenTheApiIsClosed() {
         given().when().get("/api/notes").then().statusCode(401);
         given().contentType(ContentType.JSON).body("{\"title\":\"x\"}").when().post("/api/notes").then().statusCode(401);
     }
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read", "source:write"})
-    void cycleDeVieComplet() {
-        String location = given().contentType(ContentType.JSON).body("{\"title\":\"Courses\",\"body\":\"du pain\"}")
+    void fullLifecycle() {
+        String location = given().contentType(ContentType.JSON).body("{\"title\":\"Shopping\",\"body\":\"some bread\"}")
                 .when().post("/api/notes").then().statusCode(201)
-                .body("title", is("Courses")).body("author", is("ada")).body("id", notNullValue()).body("createdAt", notNullValue())
+                .body("title", is("Shopping")).body("author", is("ada")).body("id", notNullValue()).body("createdAt", notNullValue())
                 .extract().header("Location");
         String id = location.substring(location.lastIndexOf('/') + 1);
         given().when().get("/api/notes").then().statusCode(200).body("id", hasItem(id));
-        given().when().get(location).then().statusCode(200).body("body", is("du pain"));
+        given().when().get(location).then().statusCode(200).body("body", is("some bread"));
         given().when().delete(location).then().statusCode(204);
         given().when().get(location).then().statusCode(404);
         given().when().delete("/api/notes/" + id).then().statusCode(404);
@@ -44,29 +44,29 @@ class NotesResourceTest {
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read", "source:write"})
-    void laValidationRefuseUnCorpsInvalide() {
+    void validationRefusesAnInvalidBody() {
         given().contentType(ContentType.JSON).body("{\"title\":\"\"}").when().post("/api/notes").then().statusCode(400);
-        given().contentType(ContentType.JSON).body("{\"body\":\"sans titre\"}").when().post("/api/notes").then().statusCode(400);
+        given().contentType(ContentType.JSON).body("{\"body\":\"no title\"}").when().post("/api/notes").then().statusCode(400);
         given().contentType(ContentType.JSON).body("{\"title\":\"" + "x".repeat(121) + "\"}").when().post("/api/notes").then().statusCode(400);
     }
 
     @Test
-    @TestSecurity(user = "lecteur", roles = {"source:read"})
-    void unLecteurNePeutPasEcrire() {
+    @TestSecurity(user = "reader", roles = {"source:read"})
+    void aReaderCannotWrite() {
         given().when().get("/api/notes").then().statusCode(200);
         given().contentType(ContentType.JSON).body("{\"title\":\"x\"}").when().post("/api/notes").then().statusCode(403);
-        given().when().delete("/api/notes/quelconque").then().statusCode(403);
+        given().when().delete("/api/notes/any").then().statusCode(403);
     }
 
     @Test
-    @TestSecurity(user = "autre", roles = {"quelque:chose"})
-    void unJetonSansLeBonRoleEstRefuse() {
+    @TestSecurity(user = "other", roles = {"some:thing"})
+    void aTokenWithoutTheRightRoleIsRefused() {
         given().when().get("/api/notes").then().statusCode(403);
     }
 
     @Test
     @TestSecurity(user = "ada", roles = {"source:read", "source:write"})
-    void leContratOpenApiDecritLApi() {
+    void theOpenApiContractDescribesTheApi() {
         given().when().get("/q/openapi?format=json").then().statusCode(200).body(containsString("/api/notes")).body(containsString("/hooks/events")).body(containsString("Notes"));
         given().when().get("/q/swagger-ui/").then().statusCode(200);
     }
@@ -83,7 +83,7 @@ class NotesResourceTest {
     }
 
     @Test
-    void santeEtMesuresSontOuvertes() {
+    void healthAndMetricsAreOpen() {
         given().when().get("/q/health/ready").then().statusCode(200).body(containsString("notes storage")).body(containsString("memory"));
         given().when().get("/q/health/live").then().statusCode(200);
         given().when().get("/q/metrics").then().statusCode(200).body(containsString("jvm_memory"));

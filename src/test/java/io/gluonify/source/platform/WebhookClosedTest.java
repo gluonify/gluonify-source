@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 @QuarkusTest
 class WebhookClosedTest {
     @Test
-    void fermeTantQuAucuneCleNEstFournie() {
-        given().contentType(ContentType.JSON).header("X-Api-Key", "n-importe-quoi").header("X-Gluonify-Event-Id", "e").body("{}").when().post("/hooks/events").then().statusCode(404);
+    void closedAsLongAsNoKeyIsProvided() {
+        given().contentType(ContentType.JSON).header("X-Api-Key", "anything").header("X-Gluonify-Event-Id", "e").body("{}").when().post("/hooks/events").then().statusCode(404);
     }
 }

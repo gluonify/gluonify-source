@@ -26,7 +26,7 @@ class ConformityTest {
     }
 
     @Test
-    void rSecret_aucuneValeurSensibleEnClairDansLaConfiguration() throws IOException {
+    void rSecret_noSensitiveValueInClearInTheConfiguration() throws IOException {
         Pattern sensitive = Pattern.compile("(?i)^[^#\\s][^=]*(password|secret|token|api-key|apikey|private-key|access-key|\\.key)[^=]*=(.*)$");
         for (String line : read("src/main/resources/application.properties").split("\n")) {
             if (line.startsWith("%dev") || line.startsWith("%test")) continue;
@@ -38,7 +38,7 @@ class ConformityTest {
     }
 
     @Test
-    void rFichierSensible_aucunSecretDansLeDepot() throws IOException {
+    void rFichierSensible_noSecretInTheRepository() throws IOException {
         // the root and src/ (excluding tests): not target/ nor node_modules/ nor .git/, which tools modify during the test
         java.util.List<Path> files = new java.util.ArrayList<>();
         try (Stream<Path> root = Files.list(Path.of("."))) {
@@ -54,7 +54,7 @@ class ConformityTest {
     }
 
     @Test
-    void rNatif_etAutresNormes() throws IOException {
+    void rNatif_andOtherRules() throws IOException {
         String props = read("src/main/resources/application.properties");
         String pom = read("pom.xml");
         assertFalse(props.matches("(?s).*quarkus\\.native\\.enabled\\s*=\\s*false.*"), "R-NATIF : native compilation must not be disabled");
