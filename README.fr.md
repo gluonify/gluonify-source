@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interface Vue 3 (Vite + vitest), construite par Quinoa
   src/auth.js                   connexion avec Charm (code d'autorisation + PKCE) par le kit @gluonify/ui
   vendor/gluonify-ui/           copie embarquée du kit (gluonify-ui/scripts/sync-vendor.sh, jamais modifiée à la main)
-src/test/java/…                 199 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
+src/test/java/…                 200 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
 deploy/                         exemples : AppSpec, domaine, webhook Photon, base Gdown
 scripts/rename.py               renomme le projet
 ```
@@ -400,7 +400,7 @@ Déclarez-la dans `"uses"` : la plateforme fournit `GLUONIFY_SERVICE_<APP>_URL` 
 ## 8. Construire
 
 ```bash
-mvn test                       # tests Java (199)
+mvn test                       # tests Java (200)
 mvn package                    # JVM : target/quarkus-app/ ; construit aussi l'interface (Quinoa)
 ```
 
@@ -461,7 +461,7 @@ Mettre à jour : même `PUT` (ou nouveau build) ; les répliques sont remplacée
 ## 10. Tester
 
 ```bash
-mvn test                                 # 199 tests Java
+mvn test                                 # 200 tests Java
 cd src/main/webui && npm install && npm test   # 53 tests d'interface
 ```
 
@@ -470,7 +470,7 @@ cd src/main/webui && npm install && npm test   # 53 tests d'interface
 | `NotesResourceTest` | 8 | 401 sans jeton, 403 sans le bon rôle, cycle de vie complet, validation 400, 500 (et non 404) si le stockage ne répond pas, OpenAPI, santé, mesures |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` est public et vide sans client ; les adresses publiques de Charm sont déduites de l'émetteur, jamais de l'adresse interne `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` face au realm : un avertissement au démarrage en cas de désaccord (variables et parties realm seulement, aucune adresse), aucun en cas d'accord (casse, barre finale, port par défaut, adresse publique ou interne), sans realm ou sans surcharge ; une valeur malformée avertit sans lever d'exception ; la surcharge l'emporte toujours et rien n'atteint un client |
-| `FileNoteStoreTest` | 14 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers absents ou corrompus ignorés, un disque qui ne répond pas est une erreur, une note supprimée sur un autre nœud a le temps de quitter la liste, identifiants jamais des chemins |
+| `FileNoteStoreTest` | 15 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers absents ou corrompus ignorés, un disque qui ne répond pas est une erreur, une note supprimée sur un autre nœud a le temps de quitter la liste, identifiants jamais des chemins |
 | `GraphNoteStoreTest` | 10 | contre un faux Gdown : chemin, authentification, instruction **paramétrée**, lecture des lignes, échec, corps qui se fige ou trop grand, erreur longue coupée |
 | `NoteStoresTest` | 3 | choix du stockage : `auto` donne `gdown` quand `GLUONIFY_GDOWN_DATABASE` est fourni, `memory` sinon ; une valeur explicite l'emporte |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | clé, acquittement, **idempotence**, rejets ; fermé sans clé |

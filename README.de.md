@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 die Vue-3-Oberfläche (Vite + vitest), von Quinoa gebaut
   src/auth.js                   Anmeldung bei Charm (Autorisierungscode + PKCE) über das Kit @gluonify/ui
   vendor/gluonify-ui/           eingebettete Kopie des Kits (gluonify-ui/scripts/sync-vendor.sh, nie von Hand bearbeitet)
-src/test/java/…                 199 Java-Tests; src/main/webui/src/*.test.js: 53 Oberflächentests
+src/test/java/…                 200 Java-Tests; src/main/webui/src/*.test.js: 53 Oberflächentests
 deploy/                         Beispiele: AppSpec, Domain, Photon-Webhook, Gdown-Datenbank
 scripts/rename.py               benennt das Projekt um
 ```
@@ -400,7 +400,7 @@ Deklarieren Sie sie in `"uses"`: Die Plattform stellt `GLUONIFY_SERVICE_<APP>_UR
 ## 8. Bauen
 
 ```bash
-mvn test                       # Java-Tests (199)
+mvn test                       # Java-Tests (200)
 mvn package                    # JVM: target/quarkus-app/; baut auch die Oberfläche (Quinoa)
 ```
 
@@ -461,7 +461,7 @@ Aktualisieren: dasselbe `PUT` (oder ein neuer Build); die Replikate werden **nac
 ## 10. Testen
 
 ```bash
-mvn test                                 # 199 Java-Tests
+mvn test                                 # 200 Java-Tests
 cd src/main/webui && npm install && npm test   # 53 Oberflächentests
 ```
 
@@ -470,7 +470,7 @@ cd src/main/webui && npm install && npm test   # 53 Oberflächentests
 | `NotesResourceTest` | 8 | 401 ohne Token, 403 ohne die passende Rolle, vollständiger Lebenszyklus, Validierung 400, 500 (nicht 404), wenn der Speicher nicht antwortet, OpenAPI, Gesundheit, Metriken |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` ist öffentlich und ohne Client leer; die öffentlichen Adressen von Charm werden aus dem Aussteller abgeleitet, nie aus der internen Adresse `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` gegenüber dem Realm: eine Startwarnung bei Abweichung (nur Variablen und Realm-Teile, keine Adresse), keine bei Übereinstimmung (Schreibweise, abschließender Schrägstrich, Standardport, öffentliche oder interne Adresse), ohne Realm oder ohne Überschreibung; ein fehlerhafter Wert warnt, ohne eine Ausnahme zu werfen; die Überschreibung gilt weiter und nichts erreicht einen Client |
-| `FileNoteStoreTest` | 14 | neue Dateien nie umbenannt, Reihenfolge, zwei Replikate im selben Ordner, fehlende oder beschädigte Dateien ignoriert, ein nicht antwortender Datenträger ist ein Fehler, auf das Verschwinden einer auf einem anderen Knoten gelöschten Notiz wird gewartet, Kennungen nie Pfade |
+| `FileNoteStoreTest` | 15 | neue Dateien nie umbenannt, Reihenfolge, zwei Replikate im selben Ordner, fehlende oder beschädigte Dateien ignoriert, ein nicht antwortender Datenträger ist ein Fehler, auf das Verschwinden einer auf einem anderen Knoten gelöschten Notiz wird gewartet, Kennungen nie Pfade |
 | `GraphNoteStoreTest` | 10 | gegen ein gefälschtes Gdown: Pfad, Authentifizierung, **parametrisierte** Anweisung, Lesen der Zeilen, Fehlschlag, stockender oder zu großer Body, gekürzte lange Fehlermeldung |
 | `NoteStoresTest` | 3 | Wahl des Speichers: `auto` ergibt `gdown`, wenn `GLUONIFY_GDOWN_DATABASE` bereitgestellt wird, sonst `memory`; ein expliziter Wert hat Vorrang |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | Schlüssel, Bestätigung, **Idempotenz**, Ablehnungen; ohne Schlüssel geschlossen |

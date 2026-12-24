@@ -159,6 +159,17 @@ class FileNoteStoreTest {
     }
 
     @Test
+    void theLastLookCountsLikeTheOthers() throws Exception {
+        writeNote();
+        final SharedFolder s = new SharedFolder(FileNoteStore.LOOKS_AGAIN, this::deleteNote);
+        try (LogLines log = new LogLines(FileNoteStore.class)) {
+            assertEquals(List.of(), ids(s), "it left the listing during the last pause");
+            assertEquals(FileNoteStore.LOOKS_AGAIN, s.pauses);
+            assertEquals(List.of(), log.lines(), "nothing is wrong with the storage");
+        }
+    }
+
+    @Test
     void aNoteDeletedOnAnotherNodeIsUnknownOnceItIsNoLongerListed() throws Exception {
         writeNote();
         final SharedFolder s = new SharedFolder(2, this::deleteNote);
