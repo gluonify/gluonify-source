@@ -50,7 +50,7 @@ Open <http://localhost:8080>: the interface (add, list, delete notes). Also:
 | Address | Content |
 |---|---|
 | `/` | the Vue interface (shows the Source logo on a transparent background, "Source · role" and the particle line in the header, "© year Gluonify" at the bottom, `BrandLogo.vue` and `public/favicon.svg`: replace both with your own logo) |
-| `/api/notes` | the REST API (JSON) |
+| `/api/notes` | the REST API (JSON); the list is a 500 when the storage does not answer or when one note cannot be read, and it can take up to four seconds just after a deletion made on another node |
 | `GET /api/notes/{id}` | one note (role `source:read`); 404 when unknown, 500 when the storage does not answer |
 | `DELETE /api/notes/{id}` | deletes a note (role `source:write`); 204, or 404 when unknown |
 | `GET /api/platform/ping/{app}` | queries `/q/health/ready` of another application declared in `uses` (role `source:read`); answers the application name and its HTTP status, 400 for an invalid name, 404 when the application is not declared, 502 when unreachable or when the whole answer does not come within 5 seconds (the message names the kind of failure only) or exceeds 64 KiB |
@@ -63,7 +63,7 @@ Open <http://localhost:8080>: the interface (add, list, delete notes). Also:
 In **development**, no token is required: a "dev" identity (with all roles) exists only in this profile (`@IfBuildProfile("dev")`, absent from the production executable). Notes are **in memory** (`source.store=auto` falls back to memory without a dedicated database): they disappear on shutdown.
 
 ```bash
-curl -s localhost:8080/api/notes -H 'Content-Type: application/json' -d '{"title":"Courses","body":"du pain"}'
+curl -s localhost:8080/api/notes -H 'Content-Type: application/json' -d '{"title":"Shopping","body":"some bread"}'
 curl -s localhost:8080/api/notes
 ```
 
@@ -105,7 +105,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 the Vue 3 interface (Vite + vitest), built by Quinoa
   src/auth.js                   sign-in with Charm (authorization code + PKCE) through the kit @gluonify/ui
   vendor/gluonify-ui/           embedded copy of the kit (gluonify-ui/scripts/sync-vendor.sh, never edited by hand)
-src/test/java/…                 193 Java tests; src/main/webui/src/*.test.js: 53 interface tests
+src/test/java/…                 199 Java tests; src/main/webui/src/*.test.js: 53 interface tests
 deploy/                         examples: AppSpec, domain, Photon webhook, Gdown database
 scripts/rename.py               renames the project
 ```
@@ -404,7 +404,7 @@ Declare it in `"uses"`: the platform provides `GLUONIFY_SERVICE_<APP>_URL` **and
 ## 8. Building
 
 ```bash
-mvn test                       # Java tests (193)
+mvn test                       # Java tests (199)
 mvn package                    # JVM: target/quarkus-app/; also builds the interface (Quinoa)
 ```
 
@@ -465,7 +465,7 @@ To update: same `PUT` (or a new build); replicas are replaced **one by one**. To
 ## 10. Testing
 
 ```bash
-mvn test                                 # 193 Java tests
+mvn test                                 # 199 Java tests
 cd src/main/webui && npm install && npm test   # 53 interface tests
 ```
 
@@ -474,7 +474,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `NotesResourceTest` | 8 | 401 without a token, 403 without the right role, full lifecycle, 400 validation, 500 (not 404) when the storage does not answer, OpenAPI, health, metrics |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` is public and empty without a client; Charm's public endpoints derived from the issuer, never from the internal `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` against the realm: one startup warning on a mismatch (variables and realm parts only, no address), none on a match (case, trailing slash, default port, public or internal address), without realm or without override; malformed values warn without throwing; the override still wins and nothing reaches a client |
-| `FileNoteStoreTest` | 9 | new files never renamed, ordering, two replicas on the same folder, missing or corrupt files ignored, a disk that does not answer is an error, identifiers never paths |
+| `FileNoteStoreTest` | 14 | new files never renamed, ordering, two replicas on the same folder, missing or corrupt files ignored, a disk that does not answer is an error, a note deleted on another node is given time to leave the listing, identifiers never paths |
 | `GraphNoteStoreTest` | 10 | against a fake Gdown: path, authentication, **parameterized** statement, row reading, failure, a body that stalls or is too large, a long error cut |
 | `NoteStoresTest` | 3 | storage selection: `auto` gives `gdown` when `GLUONIFY_GDOWN_DATABASE` is provided, `memory` otherwise; an explicit value wins |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | key, acknowledgment, **idempotence**, rejections; closed without a key |
@@ -482,7 +482,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `AnswerDeadlineTest` | 4 | the deadline covers the body, the cause of a failure is kept, a request without a timeout is refused |
 | `ConformityTest` | 4 | the builder's standards, on your side |
 | `EventLedgerTest` | 5 | idempotence ledgers: exactly one winner per event (memory, files with two replicas, graph uniqueness constraint, graph error other than a duplicate propagated) |
-| `EventLedgerStatesTest` | 19 | the two states of an event in the three ledgers: received is not a duplicate, an abandoned event taken again by exactly one of several simultaneous deliveries, events of the earlier version, Gdown's error code, an end that cannot be examined is an error |
+| `EventLedgerStatesTest` | 20 | the two states of an event in the three ledgers: received is not a duplicate, an abandoned event taken again by exactly one of several simultaneous deliveries, events of the earlier version, Gdown's error code, an end that cannot be examined is an error |
 | `WebhookOutcomeTest` | 5 | what Photon is answered when the recording or the processing fails, or while another delivery processes the event: nothing is lost |
 | `DocumentsResourceTest` | 13 | against the **fake Crystallon of the SDK** (`GluonifyTestServices`): PDF returned, path called (`/v1/templates/by-name/Gluonify%20invoice/render`), the **application's token** (also outside a request), payload sent, mapping of 422 / 502, own validation (400), roles, OpenAPI |
 | `DocumentsDisabledTest` | 3 | Crystallon not available: 404 with the reason, `"documents": false`, the rest unaffected |

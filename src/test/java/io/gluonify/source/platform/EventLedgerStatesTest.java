@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
+import io.gluonify.source.SymbolicLinks;
 import io.gluonify.source.notes.GraphNoteStore;
 import io.gluonify.source.platform.EventLedger.Claim;
 import java.io.IOException;
@@ -191,6 +192,17 @@ class EventLedgerStatesTest {
     }
 
     @Test
+    void aDamagedTimeIsReplacedByTheOneOfTheFileSystem() throws Exception {
+
+        final Path damaged = Files.write(dir.resolve(FileEventLedger.sha256(EVENT) + ".1.received"), new byte[] {(byte) 0xC3, 0x28}); // not UTF-8
+        final var ledger = new FileEventLedger(dir, clock);
+        Files.setLastModifiedTime(damaged, FileTime.from(clock.instant()));
+        assertEquals(Claim.IN_PROGRESS, ledger.claim(EVENT));
+        Files.setLastModifiedTime(damaged, FileTime.from(clock.instant().minus(EventLedger.TAKE_OVER_AFTER)));
+        assertEquals(Claim.PROCESS, ledger.claim(EVENT), "damaged is not unreadable: the event is not blocked for ever");
+    }
+
+    @Test
     void anEventFinishedDuringTheTakeOverIsNotProcessedAgain() {
 
         final var first = new FileEventLedger(dir, clock);
@@ -224,7 +236,7 @@ class EventLedgerStatesTest {
         };
     }
 
-    /** The end of the processing is there and cannot be examined: a link to itself (unlike missing permissions, it stops root too). */
+    /** The end of the processing is there and cannot be examined: a link to itself. */
     private void makeTheEndUnreadable() {
 
         final Path end = dir.resolve(FileEventLedger.sha256(EVENT) + ".evt");
@@ -238,6 +250,7 @@ class EventLedgerStatesTest {
     @Test
     void anEndThatCannotBeExaminedIsNotAnEventToProcess() {
 
+        SymbolicLinks.assumeAvailable(dir);
         final var ledger = new FileEventLedger(dir, clock);
         ledger.claim(EVENT);
         makeTheEndUnreadable();
@@ -248,6 +261,7 @@ class EventLedgerStatesTest {
     @Test
     void anEndThatCannotBeExaminedAfterTheTakeOverIsNotAnEventToProcess() {
 
+        SymbolicLinks.assumeAvailable(dir);
         new FileEventLedger(dir, clock).claim(EVENT);
         clock.advance(EventLedger.TAKE_OVER_AFTER);
         final var ledger = new FileEventLedger(dir, clockThatFirst(this::makeTheEndUnreadable));

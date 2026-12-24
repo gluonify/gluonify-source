@@ -2,6 +2,7 @@ package io.gluonify.source.platform;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -111,12 +112,15 @@ public class FileEventLedger implements EventLedger {
         }
     }
 
-    /** The time in the file; the file's own time when it was created and not (yet) written: another replica is writing it, or stopped just before. */
+    /**
+     * The time in the file; the file's own time when it was created and not (yet) written (another replica is writing it, or stopped just before), or when what it
+     * holds is damaged: that is not a disk that does not answer, and it must not block the event for ever.
+     */
     private static Instant receivedAt(final Path file) throws IOException {
 
         try {
             return Instant.parse(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (DateTimeParseException _) {
+        } catch (DateTimeParseException | CharacterCodingException _) {
             return Files.getLastModifiedTime(file).toInstant();
         }
     }

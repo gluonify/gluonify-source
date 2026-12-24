@@ -5,9 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.gluonify.source.LogLines;
+import io.gluonify.source.SymbolicLinks;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -93,19 +98,127 @@ class FileNoteStoreTest {
         assertTrue(s.list().isEmpty());
     }
 
+    /** The shared folder of a node: the reads of the note {@link #ID} fail with an I/O error, and something happens at a given pause. */
+    private final class SharedFolder extends FileNoteStore {
+        private final int when;
+        private final Runnable change;
+        private final List<Path> reads = new ArrayList<>();
+        private boolean failing = true;
+        private boolean recovers;
+        private int pauses;
+
+        SharedFolder(final int when, final Runnable change) {
+            super(dir);
+            this.when = when;
+            this.change = change;
+        }
+
+        @Override
+        protected String content(final Path file) throws IOException {
+            reads.add(file);
+            if (failing && file.equals(note())) throw new IOException("Input/output error"); // at the read, after an open that succeeded
+            return super.content(file);
+        }
+
+        @Override
+        protected void pause() {
+            pauses++;
+            if (pauses == when) change.run();
+            if (recovers) failing = false;
+        }
+    }
+
+    private Path note() {
+        return dir.resolve(ID + ".json");
+    }
+
+    private void writeNote() throws IOException {
+        Files.writeString(note(), "{\"id\":\"" + ID + "\",\"title\":\"t\",\"createdAt\":\"2026-10-05T10:00:00Z\"}");
+    }
+
+    private void deleteNote() {
+        try {
+            Files.delete(note());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static List<String> ids(final FileNoteStore s) {
+        return s.list().stream().map(Note::id).toList();
+    }
+
+    @Test
+    void aNoteDeletedOnAnotherNodeIsLeftOutOnceItIsNoLongerListed() throws Exception {
+        writeNote();
+        final SharedFolder s = new SharedFolder(2, this::deleteNote);
+        final Note newer = s.create(new NewNote("A", "x"), "ada");
+        assertEquals(List.of(newer.id()), ids(s));
+        assertEquals(2, s.pauses);
+        assertEquals(List.of(dir.resolve(newer.id() + ".json"), note(), note()), s.reads, "the other notes are read once");
+    }
+
+    @Test
+    void aNoteDeletedOnAnotherNodeIsUnknownOnceItIsNoLongerListed() throws Exception {
+        writeNote();
+        final SharedFolder s = new SharedFolder(2, this::deleteNote);
+        assertTrue(s.get(ID).isEmpty(), "its reads still fail: only the listing says that it is gone");
+        assertEquals(2, s.pauses);
+    }
+
+    @Test
+    void aNoteThatCanBeReadAgainIsGiven() throws Exception {
+        writeNote();
+        final SharedFolder s = new SharedFolder(1, () -> { });
+        s.recovers = true;
+        assertEquals(ID, s.get(ID).orElseThrow().id());
+        assertEquals(List.of(ID), ids(s));
+        assertEquals(1, s.pauses);
+    }
+
     @Test
     void aNoteThatCannotBeReadIsNeitherUnknownNorLeftOut() throws Exception {
-        final FileNoteStore s = new FileNoteStore(dir);
-        assertTrue(s.get(ID).isEmpty(), "no such file: unknown");
-        Files.createDirectory(dir.resolve(ID + ".json")); // the simplest entry whose reading fails with an I/O error
-        assertThrows(UncheckedIOException.class, () -> s.get(ID));
-        assertThrows(UncheckedIOException.class, s::list);
+        writeNote();
+        final SharedFolder s = new SharedFolder(0, () -> { });
+        try (LogLines log = new LogLines(FileNoteStore.class)) {
+            assertThrows(UncheckedIOException.class, s::list);
+            assertEquals(FileNoteStore.LOOKS_AGAIN, s.pauses);
+            assertThrows(UncheckedIOException.class, () -> s.get(ID));
+            assertEquals(2 * FileNoteStore.LOOKS_AGAIN, s.pauses);
+            assertEquals(2, log.lines().stream().filter(l -> l.startsWith("cannot read the note " + ID + ": still listed")).count(), "one line for each answer");
+        }
+    }
+
+    @Test
+    void aNoteGoneBetweenTheListingAndTheOpenIsLeftOutAtOnce() throws Exception {
+        SymbolicLinks.assumeAvailable(dir);
+        Files.createSymbolicLink(note(), Path.of("nowhere")); // listed, and its open says "no such file"
+        final SharedFolder s = new SharedFolder(0, () -> { });
+        s.failing = false;
+        assertEquals(List.of(), ids(s));
+        assertEquals(0, s.pauses);
+    }
+
+    @Test
+    void anInterruptedThreadDoesNotWait() throws Exception {
+        FileNoteStore.sleep(Duration.ZERO);
+        assertFalse(Thread.currentThread().isInterrupted());
+        Files.createDirectory(note()); // an entry whose reading fails
+        final FileNoteStore s = new FileNoteStore(dir); // the real pause
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(UncheckedIOException.class, () -> s.get(ID));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test
     void aFolderThatCannotBeExaminedIsNotAnEmptyList() throws Exception {
+        SymbolicLinks.assumeAvailable(dir);
         final Path loop = dir.resolve("loop");
-        Files.createSymbolicLink(loop, loop.getFileName()); // a link to itself: unlike missing permissions, it stops root too
+        Files.createSymbolicLink(loop, loop.getFileName()); // a link to itself
         final FileNoteStore s = new FileNoteStore(loop);
         assertThrows(UncheckedIOException.class, s::list);
     }

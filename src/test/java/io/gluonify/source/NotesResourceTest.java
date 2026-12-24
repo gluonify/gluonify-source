@@ -75,7 +75,12 @@ class NotesResourceTest {
     @TestSecurity(user = "ada", roles = {"source:read"})
     void aStorageThatDoesNotAnswerIsAnErrorNotAnUnknownNote(@TempDir final Path dir) throws Exception {
         final String id = "1234567890123-00000000-0000-0000-0000-000000000000";
-        QuarkusMock.installMockForType(new FileNoteStore(dir), NoteStore.class); // for this test only
+        QuarkusMock.installMockForType(new FileNoteStore(dir) {
+            @Override
+            protected void pause() {
+                // no wait between two looks
+            }
+        }, NoteStore.class); // for this test only
         given().when().get("/api/notes/" + id).then().statusCode(404);
         Files.createDirectory(dir.resolve(id + ".json")); // an entry whose reading fails
         given().when().get("/api/notes/" + id).then().statusCode(500);
