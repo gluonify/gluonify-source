@@ -64,9 +64,14 @@ class NoteStoresEdgesTest {
     }
 
     @Test
-    void listingAMissingOrNonFolderPathIsEmpty() throws Exception {
+    void listingAMissingFolderIsEmpty() {
         assertTrue(new FileNoteStore(dir.resolve("absent")).list().isEmpty());
-        assertTrue(new FileNoteStore(Files.writeString(dir.resolve("file"), "x")).list().isEmpty());
+    }
+
+    @Test
+    void listingAPathThatIsNotAFolderFails() throws Exception {
+        final var store = new FileNoteStore(Files.writeString(dir.resolve("file"), "x"));
+        assertThrows(UncheckedIOException.class, store::list);
     }
 
     @Test

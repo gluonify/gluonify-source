@@ -2,8 +2,10 @@ package io.gluonify.source.notes;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,7 +26,8 @@ import tools.jackson.databind.ObjectMapper;
  *       (this is why a note is immutable); deleting a file is allowed.</li>
  *   <li><b>A folder listing can lag by about 3 seconds</b> on another replica: a note created on replica A can take a few seconds to
  *       show up on replica B. Do not build logic that assumes otherwise (the client refreshes its list).</li>
- *   <li>A file becomes visible <b>when it is closed</b>: a reader never sees a half-written file, but it still tolerates an unreadable file (ignored here).</li>
+ *   <li>A file becomes visible <b>when it is closed</b>: a reader never sees a half-written file, but it still tolerates a missing, partial or corrupt file (ignored here).
+ *       <b>A disk that does not answer is not a missing file</b>: any other I/O error goes up (500), never "no note" nor a shorter list.</li>
  *   <li>No locks between nodes without {@code distributedLocks}: none is needed here, each note has its own unique file (UUID).</li>
  * </ol>
  * File names start with the creation time (milliseconds, 13 digits): alphabetical order is chronological order, and the last 200 are read.
@@ -61,12 +64,13 @@ public class FileNoteStore implements NoteStore {
 
     @Override
     public List<Note> list() {
-        if (!Files.isDirectory(dir)) return List.of();
         try (Stream<Path> s = Files.list(dir)) {
             List<Path> names = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
             List<Note> out = new ArrayList<>();
             for (int i = names.size() - 1; i >= 0 && out.size() < LIMIT; i--) read(names.get(i)).ifPresent(out::add); // most recent first
             return out;
+        } catch (NoSuchFileException _) {
+            return List.of(); // no folder yet: no note was ever created. Not Files.isDirectory, which also says false when the disk does not answer
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read " + dir, e);
         }
@@ -110,8 +114,10 @@ public class FileNoteStore implements NoteStore {
         try {
             JsonNode j = MAPPER.readTree(Files.readString(p, StandardCharsets.UTF_8));
             return Optional.of(new Note(j.get("id").asString(), j.get("title").asString(), j.path("body").asString(""), Instant.parse(j.get("createdAt").asString()), j.path("author").asString("")));
-        } catch (IOException | RuntimeException _) {
+        } catch (NoSuchFileException | CharacterCodingException | RuntimeException _) {
             return Optional.empty(); // missing, partial or corrupt: ignored (rule 3)
+        } catch (IOException e) {
+            throw new UncheckedIOException("cannot read a note in " + dir, e); // perhaps there: never "no note"
         }
     }
 }

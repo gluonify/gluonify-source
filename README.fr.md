@@ -47,7 +47,7 @@ Ouvrez <http://localhost:8080> : l'interface (ajouter, lister, supprimer des not
 |---|---|
 | `/` | l'interface Vue |
 | `/api/notes` | l'API REST (JSON) |
-| `GET /api/notes/{id}` | une note (rôle `source:read`) ; 404 si elle est inconnue |
+| `GET /api/notes/{id}` | une note (rôle `source:read`) ; 404 si elle est inconnue, 500 si le stockage ne répond pas |
 | `DELETE /api/notes/{id}` | supprime une note (rôle `source:write`) ; 204, ou 404 si elle est inconnue |
 | `GET /api/platform/ping/{app}` | interroge `/q/health/ready` d'une autre application déclarée dans `uses` (rôle `source:read`) ; répond le nom de l'application et son statut HTTP, 400 si le nom est invalide, 404 si l'application n'est pas déclarée, 502 si elle est injoignable ou si la réponse entière n'arrive pas en 5 secondes (le message ne nomme que le type d'échec) ou dépasse 64 Kio |
 | `/api/documents/invoice` | `POST` : une facture en PDF, produite par Crystallon quand il est configuré (voir [§7](#documents-crystallon)) |
@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interface Vue 3 (Vite + vitest), construite par Quinoa
   src/auth.js                   connexion avec Charm (code d'autorisation + PKCE) par le kit @gluonify/ui
   vendor/gluonify-ui/           copie embarquée du kit (gluonify-ui/scripts/sync-vendor.sh, jamais modifiée à la main)
-src/test/java/…                 186 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
+src/test/java/…                 193 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
 deploy/                         exemples : AppSpec, domaine, webhook Photon, base Gdown
 scripts/rename.py               renomme le projet
 ```
@@ -267,7 +267,7 @@ Déployez avec `"distributed": ["std"]` : `/distributed/std` apparaît, partagé
 
 1. **Ne jamais réécrire un fichier ni renommer un dossier qui vient d'être écrit** : écrivez de **nouveaux** fichiers sous leur nom définitif (c'est pourquoi une note est immuable) ; supprimer est permis.
 2. **La liste d'un dossier peut avoir ~3 secondes de retard** sur une autre réplique : une note créée sur la réplique A peut mettre un moment à apparaître sur B.
-3. Un fichier devient visible **à sa fermeture** ; tolérez quand même un fichier illisible.
+3. Un fichier devient visible **à sa fermeture** ; tolérez quand même un fichier absent, partiel ou corrompu. **Un disque qui ne répond pas n'est pas un fichier absent** : seul « fichier inexistant » (`NoSuchFileException`) est une absence, toute autre erreur d'entrée-sortie remonte (`Files.exists` et `Files.isDirectory` la cachent : ils répondent simplement `false`).
 4. Pas de verrous entre nœuds par défaut (option `distributedLocks`).
 5. **Un corps de requête HTTP se lit jusqu'au bout**, sinon la connexion réutilisée se bloque.
 
@@ -400,7 +400,7 @@ Déclarez-la dans `"uses"` : la plateforme fournit `GLUONIFY_SERVICE_<APP>_URL` 
 ## 8. Construire
 
 ```bash
-mvn test                       # tests Java (186)
+mvn test                       # tests Java (193)
 mvn package                    # JVM : target/quarkus-app/ ; construit aussi l'interface (Quinoa)
 ```
 
@@ -461,16 +461,16 @@ Mettre à jour : même `PUT` (ou nouveau build) ; les répliques sont remplacée
 ## 10. Tester
 
 ```bash
-mvn test                                 # 186 tests Java
+mvn test                                 # 193 tests Java
 cd src/main/webui && npm install && npm test   # 53 tests d'interface
 ```
 
 | Test | Tests | Ce qu'il vérifie |
 |---|---|---|
-| `NotesResourceTest` | 7 | 401 sans jeton, 403 sans le bon rôle, cycle de vie complet, validation 400, OpenAPI, santé, mesures |
+| `NotesResourceTest` | 8 | 401 sans jeton, 403 sans le bon rôle, cycle de vie complet, validation 400, 500 (et non 404) si le stockage ne répond pas, OpenAPI, santé, mesures |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` est public et vide sans client ; les adresses publiques de Charm sont déduites de l'émetteur, jamais de l'adresse interne `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` face au realm : un avertissement au démarrage en cas de désaccord (variables et parties realm seulement, aucune adresse), aucun en cas d'accord (casse, barre finale, port par défaut, adresse publique ou interne), sans realm ou sans surcharge ; une valeur malformée avertit sans lever d'exception ; la surcharge l'emporte toujours et rien n'atteint un client |
-| `FileNoteStoreTest` | 6 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers illisibles ignorés, identifiants jamais des chemins |
+| `FileNoteStoreTest` | 9 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers absents ou corrompus ignorés, un disque qui ne répond pas est une erreur, identifiants jamais des chemins |
 | `GraphNoteStoreTest` | 10 | contre un faux Gdown : chemin, authentification, instruction **paramétrée**, lecture des lignes, échec, corps qui se fige ou trop grand, erreur longue coupée |
 | `NoteStoresTest` | 3 | choix du stockage : `auto` donne `gdown` quand `GLUONIFY_GDOWN_DATABASE` est fourni, `memory` sinon ; une valeur explicite l'emporte |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | clé, acquittement, **idempotence**, rejets ; fermé sans clé |
@@ -478,7 +478,7 @@ cd src/main/webui && npm install && npm test   # 53 tests d'interface
 | `AnswerDeadlineTest` | 4 | le délai couvre le corps, la cause d'un échec est conservée, une requête sans délai est refusée |
 | `ConformityTest` | 4 | les normes du builder, chez vous |
 | `EventLedgerTest` | 5 | registres d'idempotence : un seul gagnant par événement (mémoire, fichiers avec deux répliques, contrainte d'unicité du graphe, erreur du graphe autre qu'un doublon propagée) |
-| `EventLedgerStatesTest` | 17 | les deux états d'un événement dans les trois registres : reçu n'est pas un doublon, un événement abandonné repris par une seule de plusieurs livraisons simultanées, événements de la version antérieure, code d'erreur de Gdown |
+| `EventLedgerStatesTest` | 19 | les deux états d'un événement dans les trois registres : reçu n'est pas un doublon, un événement abandonné repris par une seule de plusieurs livraisons simultanées, événements de la version antérieure, code d'erreur de Gdown, une fin de traitement impossible à examiner est une erreur |
 | `WebhookOutcomeTest` | 5 | ce que Photon reçoit quand l'enregistrement ou le traitement échoue, ou pendant qu'une autre livraison traite l'événement : rien n'est perdu |
 | `DocumentsResourceTest` | 13 | contre le **faux Crystallon du SDK** (`GluonifyTestServices`) : PDF renvoyé, chemin appelé (`/v1/templates/by-name/Gluonify%20invoice/render`), **jeton de l'application** (aussi hors requête), charge utile envoyée, correspondance des 422 / 502, validation propre (400), rôles, OpenAPI |
 | `DocumentsDisabledTest` | 3 | Crystallon indisponible : 404 avec la raison, `"documents": false`, le reste n'est pas touché |

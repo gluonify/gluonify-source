@@ -2,8 +2,10 @@ package io.gluonify.source.notes;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -12,6 +14,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** File-based storage (the /distributed/std one): new files, chronological order, tolerance to unreadable files, safe identifiers. */
 class FileNoteStoreTest {
+    private static final String ID = "1234567890123-00000000-0000-0000-0000-000000000000";
+
     @TempDir
     Path dir;
 
@@ -79,5 +83,30 @@ class FileNoteStoreTest {
         Path file = dir.resolve("fichier");
         Files.writeString(file, "x");
         assertFalse(new FileNoteStore(file.resolve("sous")).ready(), "under a file: impossible");
+    }
+
+    @Test
+    void aNoteThatIsNotTextIsIgnored() throws Exception {
+        final FileNoteStore s = new FileNoteStore(dir);
+        Files.write(dir.resolve(ID + ".json"), new byte[] {(byte) 0xC3, 0x28}); // not UTF-8: corrupt, which is not a disk that does not answer
+        assertTrue(s.get(ID).isEmpty());
+        assertTrue(s.list().isEmpty());
+    }
+
+    @Test
+    void aNoteThatCannotBeReadIsNeitherUnknownNorLeftOut() throws Exception {
+        final FileNoteStore s = new FileNoteStore(dir);
+        assertTrue(s.get(ID).isEmpty(), "no such file: unknown");
+        Files.createDirectory(dir.resolve(ID + ".json")); // the simplest entry whose reading fails with an I/O error
+        assertThrows(UncheckedIOException.class, () -> s.get(ID));
+        assertThrows(UncheckedIOException.class, s::list);
+    }
+
+    @Test
+    void aFolderThatCannotBeExaminedIsNotAnEmptyList() throws Exception {
+        final Path loop = dir.resolve("loop");
+        Files.createSymbolicLink(loop, loop.getFileName()); // a link to itself: unlike missing permissions, it stops root too
+        final FileNoteStore s = new FileNoteStore(loop);
+        assertThrows(UncheckedIOException.class, s::list);
     }
 }

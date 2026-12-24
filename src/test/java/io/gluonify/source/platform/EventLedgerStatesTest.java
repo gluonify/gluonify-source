@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.sun.net.httpserver.HttpServer;
 import io.gluonify.source.notes.GraphNoteStore;
 import io.gluonify.source.platform.EventLedger.Claim;
+import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -195,11 +196,17 @@ class EventLedgerStatesTest {
         final var first = new FileEventLedger(dir, clock);
         first.claim(EVENT);
         clock.advance(EventLedger.TAKE_OVER_AFTER);
-        final Clock finishes = new Clock() { // read after the first look at the end of the processing
+        assertEquals(Claim.PROCESSED, new FileEventLedger(dir, clockThatFirst(() -> first.processed(EVENT))).claim(EVENT));
+    }
+
+    /** The ledger reads the time once, after its first look at the end of the processing: this clock does something at that moment. */
+    private Clock clockThatFirst(final Runnable action) {
+
+        return new Clock() {
             @Override
             public Instant instant() {
 
-                first.processed(EVENT);
+                action.run();
                 return clock.instant();
             }
 
@@ -215,7 +222,36 @@ class EventLedgerStatesTest {
                 throw new UnsupportedOperationException();
             }
         };
-        assertEquals(Claim.PROCESSED, new FileEventLedger(dir, finishes).claim(EVENT));
+    }
+
+    /** The end of the processing is there and cannot be examined: a link to itself (unlike missing permissions, it stops root too). */
+    private void makeTheEndUnreadable() {
+
+        final Path end = dir.resolve(FileEventLedger.sha256(EVENT) + ".evt");
+        try {
+            Files.createSymbolicLink(end, end.getFileName());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    void anEndThatCannotBeExaminedIsNotAnEventToProcess() {
+
+        final var ledger = new FileEventLedger(dir, clock);
+        ledger.claim(EVENT);
+        makeTheEndUnreadable();
+        clock.advance(EventLedger.TAKE_OVER_AFTER);
+        assertThrows(UncheckedIOException.class, () -> ledger.claim(EVENT), "perhaps processed: processing it again is not safe");
+    }
+
+    @Test
+    void anEndThatCannotBeExaminedAfterTheTakeOverIsNotAnEventToProcess() {
+
+        new FileEventLedger(dir, clock).claim(EVENT);
+        clock.advance(EventLedger.TAKE_OVER_AFTER);
+        final var ledger = new FileEventLedger(dir, clockThatFirst(this::makeTheEndUnreadable));
+        assertThrows(UncheckedIOException.class, () -> ledger.claim(EVENT), "the second look counts as much as the first");
     }
 
     @Test

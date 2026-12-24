@@ -5,8 +5,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -49,7 +51,7 @@ public class FileEventLedger implements EventLedger {
         final Path done = done(eventId);
         try {
             Files.createDirectories(dir);
-            if (Files.exists(done)) return Claim.PROCESSED;
+            if (exists(done)) return Claim.PROCESSED;
             final Instant now = clock.instant();
             int number = 1;
             while (!create(received(eventId, number), now.toString())) {
@@ -57,7 +59,7 @@ public class FileEventLedger implements EventLedger {
                 number++;
             }
             // looked at again: the previous delivery may have finished between the first look and the take-over
-            return Files.exists(done) ? Claim.PROCESSED : Claim.PROCESS;
+            return exists(done) ? Claim.PROCESSED : Claim.PROCESS;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot record the event in " + dir, e);
         }
@@ -82,6 +84,20 @@ public class FileEventLedger implements EventLedger {
     private Path received(final String eventId, final int number) {
 
         return dir.resolve(sha256(eventId) + "." + number + ".received");
+    }
+
+    /**
+     * Not {@code Files.exists}: it also says false when the disk does not answer, and an event already processed would be processed again. Only "no such file" is an
+     * absence; any other failure goes up, the webhook answers 503 and Photon comes back.
+     */
+    private static boolean exists(final Path file) throws IOException {
+
+        try {
+            Files.readAttributes(file, BasicFileAttributes.class);
+            return true;
+        } catch (NoSuchFileException _) {
+            return false;
+        }
     }
 
     /** Creates the file: true for the ONE caller, on any replica, that creates it. */
