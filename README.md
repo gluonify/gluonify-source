@@ -91,6 +91,7 @@ src/main/java/io/gluonify/source/
   platform/
     PlatformResource.java       variables provided by the platform; calling another application
     WebhookResource.java        receiving Photon deliveries
+    SampleEventProcessing.java  what the application does with an event: yours goes here
   documents/                    PDF documents with Crystallon (optional)
     DocumentsResource.java      POST /api/documents/invoice: your invoice in, a PDF out
     InvoiceRequest.java         the invoice of YOUR domain (validated body)
@@ -104,7 +105,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 the Vue 3 interface (Vite + vitest), built by Quinoa
   src/auth.js                   sign-in with Charm (authorization code + PKCE) through the kit @gluonify/ui
   vendor/gluonify-ui/           embedded copy of the kit (gluonify-ui/scripts/sync-vendor.sh, never edited by hand)
-src/test/java/…                 164 Java tests; src/main/webui/src/*.test.js: 53 interface tests
+src/test/java/…                 186 Java tests; src/main/webui/src/*.test.js: 53 interface tests
 deploy/                         examples: AppSpec, domain, Photon webhook, Gdown database
 scripts/rename.py               renames the project
 ```
@@ -279,10 +280,29 @@ Deploy with `"distributed": ["std"]`: `/distributed/std` appears, shared by all 
 Photon receives your partners' messages (verifies their HMAC signature, converts XML, SOAP or form to JSON) and then **delivers** them to your service. Delivery contract:
 
 - **a 2XX code acknowledges**; any other code (or an outage) causes a **replay** according to the webhook's policy (`retry`), then a move to the dead-letter queue;
-- so **answer quickly** and be **idempotent**: "at least once" means the same message may arrive twice. The `X-Gluonify-Event-Id` header is the deduplication key; `X-Gluonify-Delivery-Attempt` counts attempts; `X-Gluonify-Webhook-Id` names the webhook. The memory is **not** shared between replicas: here the identifiers are kept in the storage chosen by `source.store` (memory, one file per event created with `CREATE_NEW` in `/distributed/std/events`, or a node protected by a uniqueness constraint in Gdown), so exactly one replica accepts an event.
+- so **answer quickly** and be **idempotent**: "at least once" means the same message may arrive twice. The `X-Gluonify-Event-Id` header is the deduplication key; `X-Gluonify-Delivery-Attempt` counts attempts; `X-Gluonify-Webhook-Id` names the webhook. The memory is **not** shared between replicas: here the identifiers are kept in the storage chosen by `source.store` (memory, one file per event created with `CREATE_NEW` in `/distributed/std/events`, or a node protected by a uniqueness constraint in Gdown), so exactly one replica accepts an event. One exception: between two **nodes** the distributed files have no exclusive create (a new file is sent after about 1 s and seen up to 3 s later), so two replicas on two nodes that receive the same event within those seconds can both process it; choose Gdown when that must not happen.
 - Photon does **not** send a Charm token: protect the entry point with a key that you put in the webhook target (`"headers": {"X-Api-Key": "…"}`, see [`deploy/photon-webhook.json`](deploy/photon-webhook.json)) and in the vault (`WEBHOOK_KEY`). **Without a configured key, the receiver is closed** (404).
+- **never acknowledge an event that is not processed**: an event is recorded as *received*, then, after your processing, as *processed*, and only a processed event is a duplicate. Recording it once, before the processing, loses it when the instance stops in between or when the storage's answer is lost: Photon delivers again and is told "duplicate". What a delivery is answered:
 
-[`WebhookResource`](src/main/java/io/gluonify/source/platform/WebhookResource.java) shows it all (key compared in constant time, deduplication, unreadable JSON → 400); replace the body of `receive` with your own processing.
+  | The event is | Answer | Then |
+  |---|---|---|
+  | new, or received 60 s ago or more | `200` `accepted` once your processing has returned | recorded as processed; exactly one of several simultaneous deliveries processes it |
+  | received less than 60 s ago | `503` | another delivery is probably processing it: not a 2XX, because if that one dies Photon must come back |
+  | processed (or recorded by an earlier version of this example) | `200` `duplicate` | nothing is done again |
+  | not recorded: the storage failed, or its answer was lost | `503` | taken again by a later delivery |
+  | your processing threw an exception | `500`, without the exception's text (its class is in the log) | stays *received*: taken again by the first delivery after 60 s |
+
+  The 60 s are `EventLedger.TAKE_OVER_AFTER`: the 30 s that Photon waits for an answer, the ledger's own two writes (10 s each at most) and a margin for the replicas' clocks. Raise it if your processing can last longer. Photon retries on any code other than 2XX, at the times of the webhook's `retry` policy; it does not read `Retry-After`, so none is sent. The policy must go on well beyond the 60 s (the 8 attempts of `deploy/photon-webhook.json` last about 10 minutes), or an interrupted event ends in the dead-letter queue, from which you can replay it.
+
+[`WebhookResource`](src/main/java/io/gluonify/source/platform/WebhookResource.java) shows it all (key compared in constant time, deduplication, unreadable JSON → 400); write your own processing in [`SampleEventProcessing`](src/main/java/io/gluonify/source/platform/SampleEventProcessing.java).
+
+**Your processing must bear to be done twice.** An event can be processed again after a crash, a failure half-way or an end that could not be recorded. Make it idempotent by the event's identifier, which [`EventProcessing`](src/main/java/io/gluonify/source/platform/EventProcessing.java) receives: write your result under it, in one transaction (with Gdown: `MERGE` and a uniqueness constraint on `Order.eventId`, because the two can overlap).
+
+```cypher
+MERGE (o:Order {eventId: $eventId}) SET o.total = $total      // twice: one order, the same total
+CREATE (:Order {total: $total})                               // twice: two orders
+SET account.balance = account.balance + $total                // twice: counted twice
+```
 
 ### Documents (Crystallon)
 
@@ -384,7 +404,7 @@ Declare it in `"uses"`: the platform provides `GLUONIFY_SERVICE_<APP>_URL` **and
 ## 8. Building
 
 ```bash
-mvn test                       # Java tests (164)
+mvn test                       # Java tests (186)
 mvn package                    # JVM: target/quarkus-app/; also builds the interface (Quinoa)
 ```
 
@@ -445,7 +465,7 @@ To update: same `PUT` (or a new build); replicas are replaced **one by one**. To
 ## 10. Testing
 
 ```bash
-mvn test                                 # 164 Java tests
+mvn test                                 # 186 Java tests
 cd src/main/webui && npm install && npm test   # 53 interface tests
 ```
 
@@ -462,6 +482,8 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `AnswerDeadlineTest` | 4 | the deadline covers the body, the cause of a failure is kept, a request without a timeout is refused |
 | `ConformityTest` | 4 | the builder's standards, on your side |
 | `EventLedgerTest` | 5 | idempotence ledgers: exactly one winner per event (memory, files with two replicas, graph uniqueness constraint, graph error other than a duplicate propagated) |
+| `EventLedgerStatesTest` | 17 | the two states of an event in the three ledgers: received is not a duplicate, an abandoned event taken again by exactly one of several simultaneous deliveries, events of the earlier version, Gdown's error code |
+| `WebhookOutcomeTest` | 5 | what Photon is answered when the recording or the processing fails, or while another delivery processes the event: nothing is lost |
 | `DocumentsResourceTest` | 13 | against the **fake Crystallon of the SDK** (`GluonifyTestServices`): PDF returned, path called (`/v1/templates/by-name/Gluonify%20invoice/render`), the **application's token** (also outside a request), payload sent, mapping of 422 / 502, own validation (400), roles, OpenAPI |
 | `DocumentsDisabledTest` | 3 | Crystallon not available: 404 with the reason, `"documents": false`, the rest unaffected |
 | `InvoiceMappingTest` / `DocumentErrorsTest` | 3 + 7 | your invoice → the payload of the template (amounts, defaults, safe file name); every Crystallon failure → a status |
@@ -478,7 +500,7 @@ An API test is copied from `NotesResourceTest`; a storage test from `FileNoteSto
 - **Jackson 3**: the package is `tools.jackson.databind`, not `com.fasterxml.jackson.databind`.
 - **No address, no port, no password hardcoded**: everything comes from the environment.
 - **Distributed files**: see the rules in [§7](#distributed-files-sourcestorefiles) (never rewrite, ~3 s lag).
-- **Webhooks**: answer quickly with 2XX, be idempotent, protect with a key.
+- **Webhooks**: answer quickly with 2XX, acknowledge only what is processed, be idempotent (an event can be processed twice), protect with a key.
 - **Generated code**: the files of `documents/generated/` come from the *Code* tab of Crystallon: regenerate them, never edit them by hand; and list every record of a generated payload in `DocumentsReflection` (a failure that only shows in native).
 - **A development identity has no business in production**: keep `@IfBuildProfile("dev")`.
 - **Quinoa and API addresses**: add any new API prefix to `quarkus.quinoa.ignored-path-prefixes`.

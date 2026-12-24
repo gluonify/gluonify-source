@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -106,7 +107,7 @@ public class GraphNoteStore implements NoteStore {
         return out;
     }
 
-    /** Runs a parameterised statement (used by other graph-backed components, e.g. the webhook ledger); fails with IllegalStateException carrying the start of Gdown's message. */
+    /** Runs a parameterised statement (used by other graph-backed components, e.g. the webhook ledger); fails with {@link GdownException} when Gdown refuses it, with IllegalStateException when it does not answer. */
     public JsonNode run(final String statement, final Map<String, Object> parameters) {
         return query(statement, parameters);
     }
@@ -121,7 +122,7 @@ public class GraphNoteStore implements NoteStore {
                     .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body), StandardCharsets.UTF_8)).build();
             // 10 s for the whole answer, body included (the JDK's own timeout ends with the headers)
             HttpResponse<String> r = AnswerDeadline.send(client(), req, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_ANSWER_BYTES));
-            if (r.statusCode() / 100 != 2) throw new IllegalStateException("Gdown: HTTP " + r.statusCode() + " " + excerpt(r.body()));
+            if (r.statusCode() / 100 != 2) throw new GdownException(neo4jCode(r.body()), "Gdown: HTTP " + r.statusCode() + " " + excerpt(r.body()));
             return MAPPER.readTree(r.body());
         } catch (IOException e) {
             throw new IllegalStateException("Gdown unreachable: " + e.getMessage(), e);
@@ -131,7 +132,16 @@ public class GraphNoteStore implements NoteStore {
         }
     }
 
-    /** The start of an error, on one line: the exception ends in the log. The start is kept because {@code GraphEventLedger} recognises a refused duplicate in it. */
+    /** The code of an error ({@code Neo.ClientError.Schema.ConstraintValidationFailed}...), read in the whole answer; empty when it has none. */
+    private static String neo4jCode(final String error) {
+        try {
+            return MAPPER.readTree(error).path("neo4j_code").asString("");
+        } catch (JacksonException _) {
+            return ""; // not JSON: something between the application and Gdown answered
+        }
+    }
+
+    /** The start of an error, on one line: the exception ends in the log. The start is kept because {@link GdownException} recognises in it a refusal without a code. */
     private static String excerpt(final String error) {
         return error.substring(0, Math.min(error.length(), MAX_ERROR_CHARS)).replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", " ");
     }

@@ -3,13 +3,13 @@ package io.gluonify.source.platform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import io.gluonify.plasma.services.GluonifyServicesException;
+import io.gluonify.source.LogLines;
 import io.gluonify.source.RawServer;
 import io.gluonify.source.TestConfig;
 import io.gluonify.source.documents.Documents;
@@ -17,14 +17,10 @@ import io.gluonify.source.notes.GraphNoteStore;
 import io.gluonify.source.notes.MemoryNoteStore;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.logging.Handler;
-import java.util.logging.LogRecord;
-import java.util.logging.Logger;
-import org.jboss.logmanager.ExtLogRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,7 +31,7 @@ class PlatformEdgesTest {
 
     private static PlatformResource resource(final Map<String, String> config, final Documents documents, final Map<String, String> env) {
         final var cfg = TestConfig.of(config);
-        return new PlatformResource(cfg, new MemoryNoteStore(), new WebhookResource(cfg, new MemoryEventLedger()), documents, () -> env);
+        return new PlatformResource(cfg, new MemoryNoteStore(), new WebhookResource(cfg, new MemoryEventLedger(Clock.systemUTC()), new SampleEventProcessing()), documents, () -> env);
     }
 
     private static Documents documents(final boolean fails) {
@@ -96,7 +92,7 @@ class PlatformEdgesTest {
     @Test
     void theFileLedgerFailsWhenItsFolderCannotBeCreated() throws Exception {
         final Path file = java.nio.file.Files.writeString(dir.resolve("file"), "x");
-        assertThrows(java.io.UncheckedIOException.class, () -> new FileEventLedger(file.resolve("events")).firstSeen("e"));
+        assertThrows(java.io.UncheckedIOException.class, () -> new FileEventLedger(file.resolve("events"), Clock.systemUTC()).claim("e"));
     }
 
     @Test
@@ -107,10 +103,19 @@ class PlatformEdgesTest {
 
     @Test
     void theMemoryLedgerForgetsEverythingBeyondItsBound() {
-        final var ledger = new MemoryEventLedger();
-        for (int i = 0; i <= 10_001; i++) assertTrue(ledger.firstSeen("e" + i));
-        assertTrue(ledger.firstSeen("e0"), "the bounded memory was cleared");
-        assertFalse(ledger.firstSeen("e0"));
+        final var clock = new SetClock();
+        final var ledger = new MemoryEventLedger(clock);
+        ledger.claim("abandoned");
+        clock.advance(EventLedger.TAKE_OVER_AFTER);
+        ledger.claim("being processed");
+        for (int i = 0; i < 9_998; i++) {
+            assertEquals(EventLedger.Claim.PROCESS, ledger.claim("e" + i));
+            ledger.processed("e" + i);
+        }
+        assertEquals(EventLedger.Claim.PROCESSED, ledger.claim("e0"), "10,000 events are remembered");
+        ledger.claim("one more");
+        assertEquals(EventLedger.Claim.PROCESS, ledger.claim("e0"), "the bounded memory forgot the processed events");
+        assertEquals(EventLedger.Claim.IN_PROGRESS, ledger.claim("being processed"), "an event being processed is not forgotten");
     }
 
     @Test
@@ -122,14 +127,12 @@ class PlatformEdgesTest {
                 return null;
             }
         };
-        assertThrows(IllegalStateException.class, () -> new GraphEventLedger(graph).firstSeen("e"));
+        assertThrows(IllegalStateException.class, () -> new GraphEventLedger(graph, Clock.systemUTC()).claim("e"));
     }
 
     @Test
     void aBlankEventIdIsRefusedWithoutTouchingTheLedger() {
-        final var hook = new WebhookResource(TestConfig.of(Map.of("webhook.key", "k")), id -> {
-            throw new AssertionError("the ledger must not be called");
-        });
+        final var hook = new WebhookResource(TestConfig.of(Map.of("webhook.key", "k")), null, null); // neither the ledger nor the processing is called
         assertEquals(400, hook.receive("k", "  ", "w", "1", "{}").getStatus());
     }
 
@@ -162,47 +165,24 @@ class PlatformEdgesTest {
     void aFailedPingTellsTheClientNeitherTheExceptionNorAnAddress() throws Exception {
         final Map<String, String> expected = Map.of("error", "application unreachable: the connection or the exchange failed");
         assertEquals(expected, ping("http://127.0.0.1:1").getEntity());
-        final Records log = new Records();
-        final Logger logger = Logger.getLogger(PlatformResource.class.getName());
-        logger.addHandler(log);
-        try (RawServer other = new RawServer("made-up-token at 10.200.0.4\r\n\r\n")) { // the JDK's exception quotes this line
+        final List<String> lines;
+        try (LogLines log = new LogLines(PlatformResource.class);
+                RawServer other = new RawServer("made-up-token at 10.200.0.4\r\n\r\n")) { // the JDK's exception quotes this line
             final var answer = ping(other.url());
             assertEquals(502, answer.getStatus());
             assertEquals(expected, answer.getEntity());
-        } finally {
-            logger.removeHandler(log);
+            lines = log.lines();
         }
-        assertEquals(1, log.lines.size(), "the failure is logged once");
-        assertTrue(log.lines.getFirst().startsWith("ping of the application app failed: java."), log.lines.getFirst());
-        assertFalse(log.lines.getFirst().contains("made-up-token"), "the log names the exception's class, not its text");
+        assertEquals(1, lines.size(), "the failure is logged once");
+        assertTrue(lines.getFirst().startsWith("ping of the application app failed: java."), lines.getFirst());
+        assertFalse(lines.getFirst().contains("made-up-token"), "the log names the exception's class, not its text");
     }
 
     @Test
     void theRefusalsOfThePlatformAndOfTheWebhookAreInEnglish() {
         assertEquals(Map.of("error", "invalid application name"), resource(Map.of(), documents(false), Map.of()).ping("Not.Valid").getEntity());
-        final var hook = new WebhookResource(TestConfig.of(Map.of("webhook.key", "k")), new MemoryEventLedger());
+        final var hook = new WebhookResource(TestConfig.of(Map.of("webhook.key", "k")), null, null);
         assertEquals(Map.of("error", "missing X-Gluonify-Event-Id"), hook.receive("k", null, "w", "1", "{}").getEntity());
         assertEquals(Map.of("error", "unreadable JSON"), hook.receive("k", "e", "w", "1", "{").getEntity());
-    }
-
-    /** Collects the log lines, formatted; a record never carries the exception itself, whose stack trace would print its text. */
-    private static final class Records extends Handler {
-        private final List<String> lines = new CopyOnWriteArrayList<>();
-
-        @Override
-        public void publish(final LogRecord logRecord) {
-            assertNull(logRecord.getThrown());
-            lines.add(ExtLogRecord.wrap(logRecord).getFormattedMessage());
-        }
-
-        @Override
-        public void flush() {
-            // nothing buffered
-        }
-
-        @Override
-        public void close() {
-            // nothing to release
-        }
     }
 }

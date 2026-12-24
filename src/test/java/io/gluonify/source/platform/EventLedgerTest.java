@@ -1,16 +1,17 @@
 package io.gluonify.source.platform;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import io.gluonify.source.notes.GraphNoteStore;
+import io.gluonify.source.platform.EventLedger.Claim;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -26,16 +27,16 @@ class EventLedgerTest {
 
     @Test
     void memoireUnSeulGagnant() {
-        MemoryEventLedger l = new MemoryEventLedger();
-        assertTrue(l.firstSeen("e1"));
-        assertFalse(l.firstSeen("e1"));
-        assertTrue(l.firstSeen("e2"));
+        MemoryEventLedger l = new MemoryEventLedger(Clock.systemUTC());
+        assertEquals(Claim.PROCESS, l.claim("e1"));
+        assertEquals(Claim.IN_PROGRESS, l.claim("e1"));
+        assertEquals(Claim.PROCESS, l.claim("e2"));
     }
 
     @Test
     void fichiersDeuxReplicasSurLeMemeDossierUnSeulGagnant() throws Exception {
         Path events = dir.resolve("events");
-        List<FileEventLedger> replicas = List.of(new FileEventLedger(events), new FileEventLedger(events));
+        List<FileEventLedger> replicas = List.of(new FileEventLedger(events, Clock.systemUTC()), new FileEventLedger(events, Clock.systemUTC()));
         AtomicInteger wins = new AtomicInteger();
         CountDownLatch go = new CountDownLatch(1);
         List<Thread> ts = new ArrayList<>();
@@ -44,7 +45,7 @@ class EventLedgerTest {
             Thread t = Thread.ofPlatform().start(() -> {
                 try {
                     go.await();
-                    if (r.firstSeen("evt-../x")) wins.incrementAndGet();
+                    if (r.claim("evt-../x") == Claim.PROCESS) wins.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -54,9 +55,9 @@ class EventLedgerTest {
         go.countDown();
         for (Thread t : ts) t.join();
         assertEquals(1, wins.get(), "exactly one winner for the same event id");
-        assertTrue(replicas.get(0).firstSeen("autre"), "another event is independent");
+        assertEquals(Claim.PROCESS, replicas.get(0).claim("autre"), "another event is independent");
         try (var s = Files.list(events)) {
-            assertTrue(s.allMatch(p -> p.getFileName().toString().matches("[0-9a-f]{64}\\.evt")), "the identifier never becomes a file name");
+            assertTrue(s.allMatch(p -> p.getFileName().toString().matches("[0-9a-f]{64}\\.1\\.received")), "the identifier never becomes a file name");
         }
     }
 
@@ -84,9 +85,9 @@ class EventLedgerTest {
         });
         gdown.start();
         try {
-            GraphEventLedger l = new GraphEventLedger(new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw"));
-            assertTrue(l.firstSeen("e1"));
-            assertFalse(l.firstSeen("e1"), "refused by the uniqueness constraint = duplicate");
+            GraphEventLedger l = new GraphEventLedger(new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw"), Clock.systemUTC());
+            assertEquals(Claim.PROCESS, l.claim("e1"));
+            assertEquals(Claim.IN_PROGRESS, l.claim("e1"), "refused by the uniqueness constraint = known");
             assertEquals(1, statements.stream().filter(s -> s.contains("CREATE CONSTRAINT") && s.contains("IS UNIQUE")).count(), "constraint created once");
             assertTrue(statements.stream().noneMatch(s -> s.contains("\"statement\":\"CREATE (:Event {id: 'e1'")), "parameters only");
         } finally {
@@ -107,8 +108,8 @@ class EventLedgerTest {
         });
         gdown.start();
         try {
-            GraphEventLedger l = new GraphEventLedger(new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw"));
-            assertThrows(IllegalStateException.class, () -> l.firstSeen("e1"), "an outage is not a duplicate: the webhook answers 5XX so Photon replays");
+            GraphEventLedger l = new GraphEventLedger(new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw"), Clock.systemUTC());
+            assertThrows(IllegalStateException.class, () -> l.claim("e1"), "an outage is not a duplicate: the webhook answers 5XX so Photon replays");
         } finally {
             gdown.stop(0);
         }
@@ -128,7 +129,7 @@ class EventLedgerTest {
         gdown.start();
         try {
             final GraphNoteStore graph = new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw");
-            assertFalse(new GraphEventLedger(graph).firstSeen("e1"));
+            assertEquals(Claim.IN_PROGRESS, new GraphEventLedger(graph, Clock.systemUTC()).claim("e1"));
         } finally {
             gdown.stop(0);
         }
