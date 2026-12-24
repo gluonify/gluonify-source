@@ -47,7 +47,7 @@ mvn quarkus:dev
 |---|---|
 | `/` | die Vue-Oberfläche |
 | `/api/notes` | die REST-API (JSON); die Liste ist ein 500, wenn der Speicher nicht antwortet oder eine Notiz nicht lesbar ist, und sie kann direkt nach einem Löschen auf einem anderen Knoten bis zu vier Sekunden dauern |
-| `GET /api/notes/{id}` | eine Notiz (Rolle `source:read`); 404, wenn unbekannt, 500, wenn der Speicher nicht antwortet |
+| `GET /api/notes/{id}` | eine Notiz (Rolle `source:read`); 404, wenn unbekannt, 500, wenn der Speicher nicht antwortet; dieselbe Verzögerung von bis zu vier Sekunden direkt nach einem Löschen auf einem anderen Knoten |
 | `DELETE /api/notes/{id}` | löscht eine Notiz (Rolle `source:write`); 204 oder 404, wenn unbekannt |
 | `GET /api/platform/ping/{app}` | fragt `/q/health/ready` einer anderen, in `uses` deklarierten Anwendung ab (Rolle `source:read`); antwortet mit dem Anwendungsnamen und ihrem HTTP-Status, 400 bei ungültigem Namen, 404 wenn die Anwendung nicht deklariert ist, 502 wenn nicht erreichbar oder wenn die ganze Antwort nicht innerhalb von 5 Sekunden eintrifft (die Meldung nennt nur die Art des Fehlers) oder 64 KiB überschreitet |
 | `/api/documents/invoice` | `POST`: eine Rechnung als PDF, von Crystallon erzeugt, wenn es konfiguriert ist (siehe [§7](#dokumente-crystallon)) |

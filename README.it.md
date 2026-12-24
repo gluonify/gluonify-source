@@ -47,7 +47,7 @@ Apra <http://localhost:8080>: l'interfaccia (aggiungere, elencare, eliminare not
 |---|---|
 | `/` | l'interfaccia Vue |
 | `/api/notes` | l'API REST (JSON); l'elenco è un 500 quando l'archiviazione non risponde o quando una nota non si può leggere, e può richiedere fino a quattro secondi subito dopo un'eliminazione fatta su un altro nodo |
-| `GET /api/notes/{id}` | una nota (ruolo `source:read`); 404 se sconosciuta, 500 se l'archiviazione non risponde |
+| `GET /api/notes/{id}` | una nota (ruolo `source:read`); 404 se sconosciuta, 500 se l'archiviazione non risponde; lo stesso ritardo, fino a quattro secondi, subito dopo un'eliminazione fatta su un altro nodo |
 | `DELETE /api/notes/{id}` | elimina una nota (ruolo `source:write`); 204, o 404 se sconosciuta |
 | `GET /api/platform/ping/{app}` | interroga `/q/health/ready` di un'altra applicazione dichiarata in `uses` (ruolo `source:read`); risponde il nome dell'applicazione e il suo stato HTTP, 400 se il nome non è valido, 404 se l'applicazione non è dichiarata, 502 se non raggiungibile o se la risposta completa non arriva entro 5 secondi (il messaggio nomina solo il tipo di errore) o supera 64 KiB |
 | `/api/documents/invoice` | `POST`: una fattura in PDF, prodotta da Crystallon quando è configurato (vedere [§7](#documenti-crystallon)) |

@@ -47,7 +47,7 @@ Ouvrez <http://localhost:8080> : l'interface (ajouter, lister, supprimer des not
 |---|---|
 | `/` | l'interface Vue |
 | `/api/notes` | l'API REST (JSON) ; la liste est une 500 quand le stockage ne répond pas ou quand une note est illisible, et elle peut prendre jusqu'à quatre secondes juste après une suppression faite sur un autre nœud |
-| `GET /api/notes/{id}` | une note (rôle `source:read`) ; 404 si elle est inconnue, 500 si le stockage ne répond pas |
+| `GET /api/notes/{id}` | une note (rôle `source:read`) ; 404 si elle est inconnue, 500 si le stockage ne répond pas ; le même délai, jusqu'à quatre secondes, juste après une suppression faite sur un autre nœud |
 | `DELETE /api/notes/{id}` | supprime une note (rôle `source:write`) ; 204, ou 404 si elle est inconnue |
 | `GET /api/platform/ping/{app}` | interroge `/q/health/ready` d'une autre application déclarée dans `uses` (rôle `source:read`) ; répond le nom de l'application et son statut HTTP, 400 si le nom est invalide, 404 si l'application n'est pas déclarée, 502 si elle est injoignable ou si la réponse entière n'arrive pas en 5 secondes (le message ne nomme que le type d'échec) ou dépasse 64 Kio |
 | `/api/documents/invoice` | `POST` : une facture en PDF, produite par Crystallon quand il est configuré (voir [§7](#documents-crystallon)) |
