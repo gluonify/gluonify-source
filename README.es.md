@@ -49,7 +49,7 @@ Abra <http://localhost:8080>: la interfaz (añadir, listar, eliminar notas). Tam
 | `/api/notes` | la API REST (JSON) |
 | `GET /api/notes/{id}` | una nota (rol `source:read`); 404 si no existe |
 | `DELETE /api/notes/{id}` | elimina una nota (rol `source:write`); 204, o 404 si no existe |
-| `GET /api/platform/ping/{app}` | consulta `/q/health/ready` de otra aplicación declarada en `uses` (rol `source:read`); responde el nombre de la aplicación y su estado HTTP, 400 si el nombre no es válido, 404 si la aplicación no está declarada, 502 si no es accesible o si la respuesta completa no llega en 5 segundos (el mensaje solo nombra el tipo de fallo) |
+| `GET /api/platform/ping/{app}` | consulta `/q/health/ready` de otra aplicación declarada en `uses` (rol `source:read`); responde el nombre de la aplicación y su estado HTTP, 400 si el nombre no es válido, 404 si la aplicación no está declarada, 502 si no es accesible o si la respuesta completa no llega en 5 segundos (el mensaje solo nombra el tipo de fallo) o supera 64 KiB |
 | `/api/documents/invoice` | `POST`: una factura en PDF, producida por Crystallon cuando está configurado (véase [§7](#documentos-crystallon)) |
 | `/q/swagger-ui` | la documentación de la API (interactiva en dev y test, de solo lectura en producción: ni Authorize ni Try it out) |
 | `/q/openapi` | el contrato OpenAPI (JSON o YAML) |
@@ -100,7 +100,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 la interfaz Vue 3 (Vite + vitest), construida por Quinoa
   src/auth.js                   inicio de sesión con Charm (código de autorización + PKCE) mediante el kit @gluonify/ui
   vendor/gluonify-ui/           copia incluida del kit (gluonify-ui/scripts/sync-vendor.sh, nunca se edita a mano)
-src/test/java/…                 162 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
+src/test/java/…                 164 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
 deploy/                         ejemplos: AppSpec, dominio, webhook de Photon, base Gdown
 scripts/rename.py               renombra el proyecto
 ```
@@ -370,7 +370,7 @@ curl -s -X POST localhost:8080/api/documents/invoice -H "Authorization: Bearer $
 
 ### Llamar a otra aplicación
 
-Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` **y abre la red** hacia ella (sin `uses`, la aplicación no la alcanza). Nunca escriba la dirección en el código: lea la variable (véase `ping` en [`PlatformResource`](src/main/java/io/gluonify/source/platform/PlatformResource.java)). Llámela con [`AnswerDeadline`](src/main/java/io/gluonify/source/AnswerDeadline.java), como `ping` y `GraphNoteStore`: el plazo de una petición del JDK termina en las cabeceras, un servicio que las envía y luego calla retendría su hilo para siempre; limite también el tamaño del cuerpo (`BodyHandlers.limiting`) y nunca devuelva al cliente el texto de una excepción.
+Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` **y abre la red** hacia ella (sin `uses`, la aplicación no la alcanza). Nunca escriba la dirección en el código: lea la variable (véase `ping` en [`PlatformResource`](src/main/java/io/gluonify/source/platform/PlatformResource.java)). Llámela con [`AnswerDeadline`](src/main/java/io/gluonify/source/AnswerDeadline.java), como `ping` y `GraphNoteStore`: el plazo de una petición del JDK termina en las cabeceras, un servicio que las envía y luego calla retendría su hilo para siempre; limite también el tamaño del cuerpo (`BodyHandlers.limiting`) y nunca devuelva al cliente el texto de una excepción del JDK. Los límites aquí: 64 KiB para el documento de salud que lee `ping` (si es mayor, 502), 8 MiB para una respuesta de Gdown al almacenamiento de notas (si es mayor, un error: aumente `MAX_ANSWER_BYTES` en `GraphNoteStore` si admite notas más grandes o listas más largas).
 
 ### Sitios estáticos y dominios
 
@@ -380,7 +380,7 @@ Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` *
 ## 8. Construir
 
 ```bash
-mvn test                       # pruebas Java (162)
+mvn test                       # pruebas Java (164)
 mvn package                    # JVM: target/quarkus-app/; construye también la interfaz (Quinoa)
 ```
 
@@ -441,7 +441,7 @@ Actualizar: el mismo `PUT` (o un nuevo build); las réplicas se sustituyen **una
 ## 10. Probar
 
 ```bash
-mvn test                                 # 162 pruebas Java
+mvn test                                 # 164 pruebas Java
 cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 ```
 
@@ -451,13 +451,13 @@ cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` es público y vacío sin cliente; las direcciones públicas de Charm se deducen del emisor, nunca de la dirección interna `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` frente al realm: un aviso al arrancar si no coinciden (solo variables y partes de realm, ninguna dirección), ninguno si coinciden (mayúsculas, barra final, puerto por defecto, dirección pública o interna), sin realm o sin sobrescritura; un valor mal formado avisa sin lanzar excepción; la sobrescritura sigue ganando y nada llega a un cliente |
 | `FileNoteStoreTest` | 6 | archivos nuevos nunca renombrados, orden, dos réplicas sobre la misma carpeta, archivos ilegibles ignorados, identificadores que nunca son rutas |
-| `GraphNoteStoreTest` | 9 | contra un Gdown falso: ruta, autenticación, instrucción **parametrizada**, lectura de las filas, fallo, cuerpo que se detiene o demasiado grande |
+| `GraphNoteStoreTest` | 10 | contra un Gdown falso: ruta, autenticación, instrucción **parametrizada**, lectura de las filas, fallo, cuerpo que se detiene o demasiado grande, error largo recortado |
 | `NoteStoresTest` | 3 | elección del almacenamiento: `auto` da `gdown` cuando se proporciona `GLUONIFY_GDOWN_DATABASE`, `memory` si no; un valor explícito manda |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | clave, confirmación, **idempotencia**, rechazos; cerrado sin clave |
 | `PlatformResourceTest` | 4 | variables de la plataforma leídas, **ningún secreto devuelto**, llamada de servicio a servicio limitada a los servicios declarados |
 | `AnswerDeadlineTest` | 4 | el plazo cubre el cuerpo, se conserva la causa de un fallo, se rechaza una petición sin plazo |
 | `ConformityTest` | 4 | las normas del builder, en su máquina |
-| `EventLedgerTest` | 4 | registros de idempotencia: un único ganador por evento (memoria, archivos con dos réplicas, restricción de unicidad del grafo, error del grafo distinto de un duplicado propagado) |
+| `EventLedgerTest` | 5 | registros de idempotencia: un único ganador por evento (memoria, archivos con dos réplicas, restricción de unicidad del grafo, error del grafo distinto de un duplicado propagado) |
 | `DocumentsResourceTest` | 13 | contra el **Crystallon simulado del SDK** (`GluonifyTestServices`): PDF devuelto, ruta llamada (`/v1/templates/by-name/Gluonify%20invoice/render`), **token de la aplicación** (también fuera de una petición), carga útil enviada, correspondencia de 422 / 502, validación propia (400), roles, OpenAPI |
 | `DocumentsDisabledTest` | 3 | Crystallon no disponible: 404 con el motivo, `"documents": false`, el resto no se ve afectado |
 | `InvoiceMappingTest` / `DocumentErrorsTest` | 3 + 7 | su factura → la carga útil de la plantilla (importes, valores por defecto, nombre de archivo seguro); cada fallo de Crystallon → un estado |

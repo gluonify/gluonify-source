@@ -148,4 +148,14 @@ class GraphNoteStoreTest {
         final var e = assertThrows(IllegalStateException.class, g::list);
         assertTrue(e.getMessage().startsWith("Gdown unreachable: "), e.getMessage());
     }
+
+    @Test
+    void aLongErrorOfGdownIsCutToItsStartOnOneLine() {
+        status = 500;
+        reply = "first\r\nsecond " + "x".repeat(100_000);
+        final GraphNoteStore g = store();
+        final String message = assertThrows(IllegalStateException.class, g::list).getMessage();
+        assertTrue(message.startsWith("Gdown: HTTP 500 first  second xxx"), message.substring(0, 40));
+        assertEquals("Gdown: HTTP 500 ".length() + 500, message.length());
+    }
 }

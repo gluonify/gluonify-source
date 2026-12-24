@@ -113,4 +113,24 @@ class EventLedgerTest {
             gdown.stop(0);
         }
     }
+
+    @Test
+    void aConstraintRefusalWithALongBodyIsStillADuplicate() throws Exception {
+        final HttpServer gdown = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gdown.createContext("/", ex -> {
+            final boolean event = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8).contains("CREATE (:Event");
+            final String refusal = "{\"message\":\"Node(3) would break the uniqueness constraint `event_id`\",\"details\":\"" + "x".repeat(100_000) + "\"}";
+            final byte[] b = (event ? refusal : "{}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(event ? 400 : 200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        gdown.start();
+        try {
+            final GraphNoteStore graph = new GraphNoteStore("http://127.0.0.1:" + gdown.getAddress().getPort(), "source", "notes", "pw");
+            assertFalse(new GraphEventLedger(graph).firstSeen("e1"));
+        } finally {
+            gdown.stop(0);
+        }
+    }
 }

@@ -38,6 +38,8 @@ public class GraphNoteStore implements NoteStore {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     /** Largest answer read. The largest one here is the list: 200 notes of 4,120 characters, six bytes each at worst in JSON, about 5 MB. Raise it with your own data. */
     private static final long MAX_ANSWER_BYTES = 8 * 1024 * 1024L;
+    /** How much of an error of Gdown goes into the message of the exception. */
+    private static final int MAX_ERROR_CHARS = 500;
 
     private final String url;
     private final String database;
@@ -104,7 +106,7 @@ public class GraphNoteStore implements NoteStore {
         return out;
     }
 
-    /** Runs a parameterised statement (used by other graph-backed components, e.g. the webhook ledger); fails with IllegalStateException carrying Gdown's message. */
+    /** Runs a parameterised statement (used by other graph-backed components, e.g. the webhook ledger); fails with IllegalStateException carrying the start of Gdown's message. */
     public JsonNode run(final String statement, final Map<String, Object> parameters) {
         return query(statement, parameters);
     }
@@ -119,7 +121,7 @@ public class GraphNoteStore implements NoteStore {
                     .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body), StandardCharsets.UTF_8)).build();
             // 10 s for the whole answer, body included (the JDK's own timeout ends with the headers)
             HttpResponse<String> r = AnswerDeadline.send(client(), req, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofString(), MAX_ANSWER_BYTES));
-            if (r.statusCode() / 100 != 2) throw new IllegalStateException("Gdown : HTTP " + r.statusCode() + " " + r.body());
+            if (r.statusCode() / 100 != 2) throw new IllegalStateException("Gdown: HTTP " + r.statusCode() + " " + excerpt(r.body()));
             return MAPPER.readTree(r.body());
         } catch (IOException e) {
             throw new IllegalStateException("Gdown unreachable: " + e.getMessage(), e);
@@ -127,6 +129,11 @@ public class GraphNoteStore implements NoteStore {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted", e);
         }
+    }
+
+    /** The start of an error, on one line: the exception ends in the log. The start is kept because {@code GraphEventLedger} recognises a refused duplicate in it. */
+    private static String excerpt(final String error) {
+        return error.substring(0, Math.min(error.length(), MAX_ERROR_CHARS)).replaceAll("[\\p{C}\\p{Zl}\\p{Zp}]", " ");
     }
 
     private HttpClient client() {
