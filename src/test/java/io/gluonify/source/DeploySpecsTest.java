@@ -23,6 +23,8 @@ class DeploySpecsTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> STORES = Set.of("auto", "memory", "files", "gdown");
     private static final Set<String> OLD_NAMES = Set.of("id", "graphdb", "vault", "graph", "paas");
+    /** The application's own OIDC variables, which win over what the platform injects. */
+    private static final String OIDC_OVERRIDES = "GLUONIFY_SOURCE_OIDC_";
     /** The fields of gluonify.json that Bup (gluonify-bup) reads. */
     /** The services the SDK modules of this application carry a marker for: Bup infers them at build time, gluonify.json does not repeat them. */
     private static final Set<String> INFERRED = Set.of("crystallon");
@@ -49,10 +51,21 @@ class DeploySpecsTest {
             assertTrue(uses.contains("charm"), p + ": the API verifies Charm tokens");
             assertTrue(uses.contains("crystallon"), p + ": crystallon is declared (GLUONIFY_SERVICE_CRYSTALLON_URL and the network to it)");
             assertEquals(uses.size(), Set.copyOf(uses).size(), p + ": uses has duplicates");
-            assertFalse(spec.path("env").has("GLUONIFY_SOURCE_OIDC_ISSUER"), p + ": the platform injects the issuer of the realm; another one refuses every token");
+            assertEquals(List.of(), spec.path("env").propertyNames().stream().filter(k -> k.startsWith(OIDC_OVERRIDES)).toList(),
+                    p + ": the platform injects the issuer, the audience, the client id and the realm (GLUONIFY_OIDC_*); an override makes every token of the realm refused");
+            assertTrue(spec.path("organization").isString(), p + ": uses charm without an organization is refused at the first deployment (400)");
             String store = spec.path("env").path("SOURCE_STORE").asString("memory");
             assertTrue(STORES.contains(store), p + ": SOURCE_STORE=" + store + " is not one of " + STORES);
         }
+    }
+
+    /** The audience the platform gives an application is {@code gluonify-<name>}, whatever the name: a policy that names another one lets no token through. */
+    @Test
+    void theDomainsPolicyNamesTheAudienceOfTheApplicationItRoutesTo() throws IOException {
+
+        final JsonNode domain = JSON.readTree(Files.readString(Path.of("deploy/domain.json")));
+        final String app = domain.path("routes").path(0).path("app").asString("");
+        assertEquals("gluonify-" + app, domain.path("policy").path("auth").path("audience").asString(""));
     }
 
     /**

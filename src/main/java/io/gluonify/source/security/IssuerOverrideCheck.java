@@ -26,7 +26,7 @@ import org.jboss.logging.Logger;
  * {@code <Charm's public or internal base>/realms/<realm>} (scheme and host compared in lower case, without default port nor trailing slash; with no known base,
  * only the realm part is compared), ONE warning is logged at startup. The override still wins (refusing to start is an open question of {@code plan.md}); the
  * message names the variables and the realm parts only, never a token, a key or a credential, and nothing of it reaches a client. The override {@code any}
- * disables the issuer check of Quarkus OIDC, so it refuses no token and is not reported.
+ * disables the issuer check of Quarkus OIDC, so it refuses no token and contradicts no realm: it has a warning of its own, wherever it was set.
  *
  * @author David CABILLIC
  */
@@ -50,8 +50,17 @@ public class IssuerOverrideCheck {
     private static final String MESSAGE = "%1$s %2$s, but %3$s is '%4$s': tokens are verified with the keys of realm '%4$s' and must carry the override's issuer, "
             + "so the realm's tokens are refused. Remove the override or set it to <Charm>/realms/%4$s.";
 
+    /** The property Quarkus reads the required issuer from, whichever variable gives it. */
+    static final String ISSUER_PROPERTY = "quarkus.oidc.token.issuer";
+
     private static final String REALMS = "/realms/";
+
+    /** Quarkus's value for "do not compare the issuer". */
     private static final String ANY_ISSUER = "any";
+
+    private static final String ANY_MESSAGE = "oidc=any-issuer " + ISSUER_PROPERTY + "=" + ANY_ISSUER
+            + ": the issuer of a token is not checked; leave it empty (the issuer Charm announces)";
+
     private static final Map<String, Integer> DEFAULT_PORTS = Map.of("http", 80, "https", 443);
     private static final Logger LOG = Logger.getLogger(IssuerOverrideCheck.class);
 
@@ -73,6 +82,13 @@ public class IssuerOverrideCheck {
     void logIfContradicted() {
 
         warning(name -> config.getOptionalValue(name, String.class)).ifPresent(LOG::warn);
+    }
+
+    /** Logs one warning at startup when the check of the issuer has been turned off ({@code any}). */
+    @Startup
+    void logIfAnyIssuer() {
+
+        if (config.getOptionalValue(ISSUER_PROPERTY, String.class).filter(ANY_ISSUER::equals).isPresent()) LOG.warn(ANY_MESSAGE);
     }
 
     /**

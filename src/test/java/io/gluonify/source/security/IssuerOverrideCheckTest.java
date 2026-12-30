@@ -79,6 +79,7 @@ class IssuerOverrideCheckTest {
         logger.addHandler(handler);
         try {
             check.logIfContradicted();
+            check.logIfAnyIssuer();
         } finally {
             logger.removeHandler(handler);
         }
@@ -92,6 +93,21 @@ class IssuerOverrideCheckTest {
         assertEquals(1, warnings.size(), "one warning per start");
         assertTrue(warnings.getFirst().startsWith(ORG_PREFIX.formatted("names realm 'gluonify'")), warnings.getFirst());
         assertEquals(List.of(), loggedWarnings(with(ORG_PLATFORM, IssuerOverrideCheck.SOURCE_ISSUER, ORG)));
+    }
+
+    @Test
+    void anyIssuerIsReportedOnceByTheNameOfThePropertyOnly() {
+
+        final List<String> warnings = loggedWarnings(with(with(ORG_PLATFORM, IssuerOverrideCheck.SOURCE_ISSUER, "any"), IssuerOverrideCheck.ISSUER_PROPERTY, "any"));
+        assertEquals(List.of("oidc=any-issuer quarkus.oidc.token.issuer=any: the issuer of a token is not checked; leave it empty (the issuer Charm announces)"),
+                warnings);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ORG})
+    void anEmptyOrAGivenIssuerIsNotReportedAsAny(final String issuer) {
+
+        assertEquals(List.of(), loggedWarnings(Map.of(IssuerOverrideCheck.ISSUER_PROPERTY, issuer)));
     }
 
     @Test

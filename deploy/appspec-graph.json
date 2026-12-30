@@ -1,11 +1,11 @@
 {
   "artifacts": { "arm64": "https://YOUR-REPO/gluonify-source#sha256=SHA256-DIGEST" },
+  "organization": "YOUR-ORGANIZATION",
   "replicas": 2,
   "memoryMb": 128,
   "uses": ["charm", "crystallon"],
   "gdownDatabase": true,
   "env": {
-    "SOURCE_STORE": "gdown",
-    "GLUONIFY_SOURCE_OIDC_AUDIENCE": "gluonify-source"
+    "SOURCE_STORE": "gdown"
   }
 }

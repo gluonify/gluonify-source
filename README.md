@@ -105,7 +105,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 the Vue 3 interface (Vite + vitest), built by Quinoa
   src/auth.js                   sign-in with Charm (authorization code + PKCE) through the kit @gluonify/ui
   vendor/gluonify-ui/           embedded copy of the kit (gluonify-ui/scripts/sync-vendor.sh, never edited by hand)
-src/test/java/…                 207 Java tests; src/main/webui/src/*.test.js: 53 interface tests
+src/test/java/…                 211 Java tests; src/main/webui/src/*.test.js: 53 interface tests
 deploy/                         examples: AppSpec, domain, Photon webhook, Gdown database
 scripts/rename.py               renames the project
 ```
@@ -173,7 +173,7 @@ The service never **creates** tokens: it **verifies** them (mode `quarkus.oidc.a
 |---|---|---|
 | Signature | Charm's keys, read at `${GLUONIFY_SERVICE_CHARM_URL}/realms/gluonify` | `GLUONIFY_SERVICE_CHARM_URL` is provided by the platform if the application is deployed with `"uses": ["charm"]` |
 | Issuer (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER`, else `GLUONIFY_OIDC_ISSUER` (injected by the platform); empty by default: the issuer Charm announces for the realm in its discovery document. A token of another issuer, or without one, gets 401. If set, it must equal Charm's issuer exactly (`https://<public address of Charm>/realms/<realm>`), never `any` |
-| Audience (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, by default the project name (`gluonify-source`) |
+| Audience (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, else `GLUONIFY_OIDC_AUDIENCE` (injected by the platform: `gluonify-<name>`, so `gluonify-gluonify-source` for an application deployed as `gluonify-source`); outside the platform, the project name (`gluonify-source`) |
 | Expiration | automatic | short-lived tokens |
 | Roles | `roles` claim | `source:read` (read), `source:write` (write): see `@RolesAllowed`; the `gluonify:` prefix is reserved for the platform (Charm refuses it for application roles) |
 
@@ -211,7 +211,7 @@ Signed out, the page shows only a short explanation and the **Sign in** button: 
 | `source.auth.charm-url` | `GLUONIFY_SOURCE_CHARM_PUBLIC_URL` | Charm's **public** address, the one the browser reaches; empty: derived from `GLUONIFY_SOURCE_OIDC_ISSUER` (`https://gluonify.lan/realms/gluonify` → `https://gluonify.lan`). Never `GLUONIFY_SERVICE_CHARM_URL`: it is an internal address |
 | `source.auth.scope` | `SOURCE_AUTH_SCOPE` | `openid profile` (the kit adds `offline_access` for the refresh token) |
 
-**Issuer override and organization realm.** The keys that verify the tokens always come from the realm of `quarkus.oidc.auth-server-url` (`GLUONIFY_SOURCE_OIDC_REALM`, else `GLUONIFY_OIDC_REALM`, injected for an application of an organization), while `GLUONIFY_SOURCE_OIDC_ISSUER` replaces the issuer the tokens must carry. When a realm is set and the override is not that realm's issuer (`<Charm's public or internal address>/realms/<realm>`, compared without trailing slash, default port nor case of scheme and host), the application logs **one warning at startup** (`IssuerOverrideCheck`) naming both variables and the realm parts, and still starts with the override: every token of the realm will be refused. Remove the override, or set it to the realm's issuer. Nothing of this reaches a client. Not checked: the override `any` (Quarkus then checks no issuer: never use it) and the audience override (the audience, `gluonify-<app>`, does not depend on the realm).
+**Issuer override and organization realm.** The keys that verify the tokens always come from the realm of `quarkus.oidc.auth-server-url` (`GLUONIFY_SOURCE_OIDC_REALM`, else `GLUONIFY_OIDC_REALM`, injected for an application of an organization), while `GLUONIFY_SOURCE_OIDC_ISSUER` replaces the issuer the tokens must carry. When a realm is set and the override is not that realm's issuer (`<Charm's public or internal address>/realms/<realm>`, compared without trailing slash, default port nor case of scheme and host), the application logs **one warning at startup** (`IssuerOverrideCheck`) naming both variables and the realm parts, and still starts with the override: every token of the realm will be refused. Remove the override, or set it to the realm's issuer. Nothing of this reaches a client. Never use `any`: Quarkus then checks no issuer, and the application logs one warning at startup (`oidc=any-issuer`). Not checked: the audience override (the audience, `gluonify-<app>`, does not depend on the realm).
 
 **Outside the platform, or to use another client**, register one yourself (once, by the platform administrator) and set `GLUONIFY_SOURCE_OIDC_CLIENT_ID`: a public client whose only redirect (and post-logout redirect) is the exact address of the interface, trailing slash included, and whose audience is the application's. Charm accepts cross-origin calls to `/token` only from the origins of registered redirects.
 
@@ -401,12 +401,12 @@ Declare it in `"uses"`: the platform provides `GLUONIFY_SERVICE_<APP>_URL` **and
 ### Static sites and domains
 
 - **Field** serves a static site (ZIP) on your domain; nothing to code in this service.
-- **Your domain**: `PUT /domains/<name>` on Higgs's API (see [`deploy/domain.json`](deploy/domain.json)) routes a path to the application and applies **policies**: Charm token (audience, roles), rate limits, CORS, address lists. The HTTPS certificate is obtained automatically.
+- **Your domain**: `PUT /domains/<name>` on Higgs's API (see [`deploy/domain.json`](deploy/domain.json)) routes a path to the application and applies **policies**: Charm token (audience, roles), rate limits, CORS, address lists. The HTTPS certificate is obtained automatically. The token policy (`auth`) only accepts tokens of the platform realm: for an application of an organization, whose users have tokens of `org-<org>`, remove `auth` from the file (the application checks its tokens itself). Its audience is `gluonify-<name>`.
 
 ## 8. Building
 
 ```bash
-mvn test                       # Java tests (207)
+mvn test                       # Java tests (211)
 mvn package                    # JVM: target/quarkus-app/; also builds the interface (Quinoa)
 ```
 
@@ -444,7 +444,7 @@ The builder clones, checks compliance, compiles natively, publishes the executab
 SHA=$(shasum -a 256 dist/gluonify-source | cut -d' ' -f1)
 # publish dist/gluonify-source at an HTTPS address, then:
 curl -X PUT "https://api.$ZONE/apps/gluonify-source" -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
-  -d @deploy/appspec.json     # after putting your address and your hash in artifacts
+  -d @deploy/appspec.json     # after putting your address and your hash in artifacts, and your organization in organization
 ```
 
 The application is then at `https://gluonify-source.<zone>` (automatic certificate). The fields of [`deploy/appspec.json`](deploy/appspec.json):
@@ -454,9 +454,10 @@ The application is then at `https://gluonify-source.<zone>` (automatic certifica
 | `artifacts` | the executable per architecture: `URL#sha256=…` (the hash is **mandatory**, verified by the node) |
 | `replicas` | number of instances (2 or more: updates without downtime) |
 | `memoryMb` | memory cap per instance (a native executable fits in 64 to 128 MB) |
+| `organization` | your organization (lower-case letters, digits and `-`): its realm `org-<organization>` holds the users and the sign-in client. **Mandatory at the first deployment**, `uses: charm` without it is refused (400); kept afterwards when absent. Setting it takes an administrator |
 | `uses` | reachable services, by application name (`charm`, `gdown`, `crystallon`…): `GLUONIFY_SERVICE_<APP>_URL` provided, network opened; for `crystallon`, also the application's token (`GLUONIFY_CRYSTALLON_TOKEN_FILE`). With the builder: inferred from the SDK modules, plus what `gluonify.json` or the build request declares |
 | `distributed` | `["std"]` for `/distributed/std` |
-| `env` | **non-secret** variables; `${NAME}` and `${NAME:-default}` are resolved |
+| `env` | **non-secret** variables; `${NAME}` and `${NAME:-default}` are resolved. Do not set `GLUONIFY_SOURCE_OIDC_*` here: they would replace the issuer, audience and client the platform injects |
 | `top` | `true`: the control plane gives the application its own vault space `<uuid>.app`, whose keys arrive as `APP_<KEY>` |
 | `gdownDatabase` | `true`: a dedicated Gdown database for the application (own Raft group, confined account); `GLUONIFY_GDOWN_DATABASE`, `GLUONIFY_GDOWN_USER`, `GLUONIFY_GDOWN_PASSWORD` and `GLUONIFY_SERVICE_GDOWN_URL` are provided; never deleted with the application (see [`deploy/appspec-graph.json`](deploy/appspec-graph.json)) |
 | `topNamespace` | alternative: an existing vault space by name; its keys arrive **unprefixed** (no `APP_`) |
@@ -467,7 +468,7 @@ To update: same `PUT` (or a new build); replicas are replaced **one by one**. To
 ## 10. Testing
 
 ```bash
-mvn test                                 # 207 Java tests
+mvn test                                 # 211 Java tests
 cd src/main/webui && npm install && npm test   # 53 interface tests
 ```
 
@@ -475,7 +476,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 |---|---|---|
 | `NotesResourceTest` | 8 | 401 without a token, 403 without the right role, full lifecycle, 400 validation, 500 (not 404) when the storage does not answer, OpenAPI, health, metrics |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` is public and empty without a client; Charm's public endpoints derived from the issuer, never from the internal `GLUONIFY_SERVICE_CHARM_URL` |
-| `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` against the realm: one startup warning on a mismatch (variables and realm parts only, no address), none on a match (case, trailing slash, default port, public or internal address), without realm or without override; malformed values warn without throwing; the override still wins and nothing reaches a client |
+| `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` against the realm: one startup warning on a mismatch (variables and realm parts only, no address), none on a match (case, trailing slash, default port, public or internal address), without realm or without override; malformed values warn without throwing; the override still wins and nothing reaches a client; one warning for `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 1 + 1 | really signed tokens against a local stand-in for Charm: without an issuer variable the application starts and accepts only the issuer Charm announces (platform realm, organization's realm), 401 for another issuer or none; with the variable, only its value |
 | `FileNoteStoreTest` | 15 | new files never renamed, ordering, two replicas on the same folder, missing or corrupt files ignored, a disk that does not answer is an error, a note deleted on another node is given time to leave the listing, identifiers never paths |
 | `GraphNoteStoreTest` | 10 | against a fake Gdown: path, authentication, **parameterized** statement, row reading, failure, a body that stalls or is too large, a long error cut |
@@ -492,7 +493,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `InvoiceMappingTest` / `DocumentErrorsTest` | 3 + 7 | your invoice → the payload of the template (amounts, defaults, safe file name); every Crystallon failure → a status |
 | `DocumentsReflectionTest` | 1 | native guard: every record of the generated payload is registered for reflection |
 | `CrystallonTemplateFileTest` | 1 | the Crystallon template of the repository (`crystallon/templates/gluonify-invoice.json`): valid JSON, the exact name the generated code calls, the same top-level fields as the generated payload (the `SCHEMA_SHA256` fingerprint is computed by Crystallon only) |
-| `DeploySpecsTest` | 2 | the specs of `deploy/` use current names (`uses`, `SOURCE_STORE`); `gluonify.json` (read by the builder) declares only what the SDK cannot detect (`charm`, `gdown`) and, with the inferred `crystallon` (marker on the classpath), gives the same `uses` as `deploy/appspec.json` |
+| `DeploySpecsTest` | 3 | the specs of `deploy/` use current names (`uses`, `SOURCE_STORE`), name an organization and override none of the injected OIDC values; the audience of `deploy/domain.json` is the application's; `gluonify.json` (read by the builder) declares only what the SDK cannot detect (`charm`, `gdown`) and, with the inferred `crystallon` (marker on the classpath), gives the same `uses` as `deploy/appspec.json` |
 | `UsageContractTest` | 8 | `GET /q/usage` (`gluonify-usage/1`): the five common checks of the SDK (shape, 401 without a token, 403 without the role, no secret, no-store), then the product role `gluonify:source:usage:read`, the common role `gluonify:usage:read`, `attribution: none` |
 
 An API test is copied from `NotesResourceTest`; a storage test from `FileNoteStoreTest` (without starting Quarkus: fast).

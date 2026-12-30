@@ -1,13 +1,12 @@
 {
   "artifacts": { "arm64": "https://YOUR-REPO/gluonify-source#sha256=SHA256-DIGEST" },
+  "organization": "YOUR-ORGANIZATION",
   "replicas": 2,
   "memoryMb": 128,
   "uses": ["charm", "gdown", "crystallon"],
   "distributed": ["std"],
   "env": {
-    "SOURCE_STORE": "files",
-    "GLUONIFY_SOURCE_OIDC_AUDIENCE": "gluonify-source",
-    "GLUONIFY_SOURCE_OIDC_CLIENT_ID": "source-ui"
+    "SOURCE_STORE": "files"
   },
   "top": true
 }
