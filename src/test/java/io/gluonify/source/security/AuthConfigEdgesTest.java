@@ -11,13 +11,14 @@ import org.junit.jupiter.api.Test;
 /** The sign-in configuration without the container: blank values, the issuer forms, trailing slashes. */
 class AuthConfigEdgesTest {
     private static AuthConfigResource.AuthConfig get(final Map<String, String> values, final String issuer) {
-        return new AuthConfigResource(TestConfig.of(values), true, issuer).get();
+        return new AuthConfigResource(TestConfig.of(values), true, Optional.ofNullable(issuer)).get();
     }
 
     @Test
     void aBlankClientIdOrAnUnknownCharmLeavesTheEndpointsOut() {
-        assertEquals(null, get(Map.of("auth.client-id", "  ", "auth.charm-url", "https://charm.example"), "any").clientId());
-        assertEquals(null, get(Map.of("auth.client-id", "source-ui"), "any").authorizationUrl(), "no Charm address and an issuer that is not a URL");
+        assertEquals(null, get(Map.of("auth.client-id", "  ", "auth.charm-url", "https://charm.example"), null).clientId());
+        assertEquals(null, get(Map.of("auth.client-id", "source-ui"), null).authorizationUrl(), "no Charm address and no issuer");
+        assertEquals(null, get(Map.of("auth.client-id", "source-ui"), "charm").authorizationUrl(), "no Charm address and an issuer that is not a URL");
     }
 
     @Test
@@ -48,12 +49,12 @@ class AuthConfigEdgesTest {
 
     @Test
     void charmUrlComesFromTheConfigurationThenFromTheIssuer() {
-        assertEquals(Optional.of("https://c"), AuthConfigResource.charmUrl(Optional.of(" https://c/// "), "any"));
+        assertEquals(Optional.of("https://c"), AuthConfigResource.charmUrl(Optional.of(" https://c/// "), ""));
         assertEquals(Optional.of("https://c"), AuthConfigResource.charmUrl(Optional.of("  "), "https://c/realms/x"));
         assertEquals(Optional.of("https://c"), AuthConfigResource.charmUrl(Optional.empty(), "https://c"));
         assertEquals(Optional.of("http://c"), AuthConfigResource.charmUrl(Optional.empty(), "http://c/"));
         assertFalse(AuthConfigResource.charmUrl(Optional.of("ftp://c"), null).isPresent(), "only http(s)");
         assertFalse(AuthConfigResource.charmUrl(Optional.empty(), null).isPresent());
-        assertFalse(AuthConfigResource.charmUrl(Optional.empty(), "any").isPresent());
+        assertFalse(AuthConfigResource.charmUrl(Optional.empty(), "").isPresent());
     }
 }

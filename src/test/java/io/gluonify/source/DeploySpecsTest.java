@@ -49,6 +49,7 @@ class DeploySpecsTest {
             assertTrue(uses.contains("charm"), p + ": the API verifies Charm tokens");
             assertTrue(uses.contains("crystallon"), p + ": crystallon is declared (GLUONIFY_SERVICE_CRYSTALLON_URL and the network to it)");
             assertEquals(uses.size(), Set.copyOf(uses).size(), p + ": uses has duplicates");
+            assertFalse(spec.path("env").has("GLUONIFY_SOURCE_OIDC_ISSUER"), p + ": the platform injects the issuer of the realm; another one refuses every token");
             String store = spec.path("env").path("SOURCE_STORE").asString("memory");
             assertTrue(STORES.contains(store), p + ": SOURCE_STORE=" + store + " is not one of " + STORES);
         }

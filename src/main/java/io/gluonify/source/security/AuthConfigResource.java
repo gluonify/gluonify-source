@@ -40,10 +40,11 @@ public class AuthConfigResource {
 
     @Inject
     public AuthConfigResource(final SourceConfig config, @ConfigProperty(name = "quarkus.oidc.enabled", defaultValue = "true") final boolean oidcEnabled,
-            @ConfigProperty(name = "quarkus.oidc.token.issuer", defaultValue = "any") final String issuer) {
+            @ConfigProperty(name = "quarkus.oidc.token.issuer") final Optional<String> issuer) {
         this.config = config;
         this.oidcEnabled = oidcEnabled;
-        this.issuer = issuer;
+        // empty when no variable gives it: Quarkus then checks the issuer Charm announces, and no endpoint is derived from it here
+        this.issuer = issuer.orElse("");
     }
 
     @GET

@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 la interfaz Vue 3 (Vite + vitest), construida por Quinoa
   src/auth.js                   inicio de sesión con Charm (código de autorización + PKCE) mediante el kit @gluonify/ui
   vendor/gluonify-ui/           copia incluida del kit (gluonify-ui/scripts/sync-vendor.sh, nunca se edita a mano)
-src/test/java/…                 200 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
+src/test/java/…                 207 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
 deploy/                         ejemplos: AppSpec, dominio, webhook de Photon, base Gdown
 scripts/rename.py               renombra el proyecto
 ```
@@ -168,10 +168,12 @@ El servicio nunca **crea** tokens: los **verifica** (modo `quarkus.oidc.applicat
 | Control | Ajuste | Valor |
 |---|---|---|
 | Firma | claves de Charm, leídas en `${GLUONIFY_SERVICE_CHARM_URL}/realms/gluonify` | `GLUONIFY_SERVICE_CHARM_URL` la proporciona la plataforma si la aplicación se despliega con `"uses": ["charm"]` |
-| Emisor (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER` = `https://id.<su zona>/realms/gluonify` (estable: no es la dirección de la instancia de Charm) |
+| Emisor (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER`, si no `GLUONIFY_OIDC_ISSUER` (inyectado por la plataforma); vacío por defecto: el emisor que Charm anuncia para el realm en su documento de descubrimiento. Un token de otro emisor, o sin emisor, recibe 401. Si se define, debe ser exactamente el emisor de Charm (`https://<dirección pública de Charm>/realms/<realm>`), nunca `any` |
 | Audiencia (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, por defecto el nombre del proyecto (`gluonify-source`) |
 | Caducidad | automática | tokens de corta duración |
 | Roles | claim `roles` | `source:read` (leer), `source:write` (escribir): véase `@RolesAllowed`; el prefijo `gluonify:` está reservado a la plataforma (Charm lo rechaza para los roles de una aplicación) |
+
+**Cuando cambie la dirección pública de Charm, reinicie la aplicación**: el emisor anunciado se lee una sola vez, cuando la aplicación contacta con Charm por primera vez, así que los tokens del nuevo emisor se rechazan (401) hasta entonces. Si la variable está definida, póngale también el nuevo emisor.
 
 **Charm sobre el TLS interno de la plataforma**: cuando la dirección de servicio de Charm (`GLUONIFY_SERVICE_CHARM_URL`) es `https://`, su certificado está firmado por la autoridad interna del clúster, que el JDK no conoce. Nada que configurar: la plataforma entrega esa autoridad a cada instancia como un archivo (`GLUONIFY_CA_FILE`), y el SDK (`gluonify-plasma-quarkus` 0.7.5 o posterior, mediante `gluonify-plasma-quarkus-tls`) define con él la configuración TLS `gluonify-root` y la asigna al tenant OIDC cuyo `quarkus.oidc.auth-server-url` es la dirección de servicio de Charm (`quarkus.oidc.tls.tls-configuration-name=gluonify-root`, salvo que usted fije la suya). Solo ese tenant confía en la raíz interna; cualquier otro servidor conserva las autoridades del JDK. Sin el archivo, o con Charm en `http://` simple, nada cambia (`InternalRootTrustTest`).
 
@@ -205,7 +207,7 @@ Sin sesión, la página solo muestra una breve explicación y el botón **Inicia
 | `source.auth.charm-url` | `GLUONIFY_SOURCE_CHARM_PUBLIC_URL` | la dirección **pública** de Charm, la que alcanza el navegador; vacía: se deduce de `GLUONIFY_SOURCE_OIDC_ISSUER` (`https://gluonify.lan/realms/gluonify` → `https://gluonify.lan`). Nunca `GLUONIFY_SERVICE_CHARM_URL`: es una dirección interna |
 | `source.auth.scope` | `SOURCE_AUTH_SCOPE` | `openid profile` (el kit añade `offline_access` para el token de actualización) |
 
-**Sobrescritura del emisor y realm de la organización.** Las claves que verifican los tokens vienen siempre del realm de `quarkus.oidc.auth-server-url` (`GLUONIFY_SOURCE_OIDC_REALM`, si no `GLUONIFY_OIDC_REALM`, inyectado para una aplicación de una organización), mientras que `GLUONIFY_SOURCE_OIDC_ISSUER` sustituye al emisor que deben llevar los tokens. Cuando hay un realm y la sobrescritura no es el emisor de ese realm (`<dirección pública o interna de Charm>/realms/<realm>`, comparada sin barra final, sin puerto por defecto ni mayúsculas en el esquema y el host), la aplicación registra **un aviso al arrancar** (`IssuerOverrideCheck`) que nombra las dos variables y las partes de realm, y arranca igualmente con la sobrescritura: todos los tokens del realm serán rechazados. Quite la sobrescritura o póngale el emisor del realm. Nada de esto llega a un cliente. No se comprueban: la sobrescritura `any` (Quarkus no comprueba entonces ningún emisor) ni la de la audiencia (la audiencia, `gluonify-<app>`, no depende del realm).
+**Sobrescritura del emisor y realm de la organización.** Las claves que verifican los tokens vienen siempre del realm de `quarkus.oidc.auth-server-url` (`GLUONIFY_SOURCE_OIDC_REALM`, si no `GLUONIFY_OIDC_REALM`, inyectado para una aplicación de una organización), mientras que `GLUONIFY_SOURCE_OIDC_ISSUER` sustituye al emisor que deben llevar los tokens. Cuando hay un realm y la sobrescritura no es el emisor de ese realm (`<dirección pública o interna de Charm>/realms/<realm>`, comparada sin barra final, sin puerto por defecto ni mayúsculas en el esquema y el host), la aplicación registra **un aviso al arrancar** (`IssuerOverrideCheck`) que nombra las dos variables y las partes de realm, y arranca igualmente con la sobrescritura: todos los tokens del realm serán rechazados. Quite la sobrescritura o póngale el emisor del realm. Nada de esto llega a un cliente. No se comprueban: la sobrescritura `any` (Quarkus no comprueba entonces ningún emisor: no la use nunca) ni la de la audiencia (la audiencia, `gluonify-<app>`, no depende del realm).
 
 **Fuera de la plataforma, o para usar otro cliente**, regístrelo usted mismo (una vez, por el administrador de la plataforma) y defina `GLUONIFY_SOURCE_OIDC_CLIENT_ID`: un cliente público cuya única redirección (y redirección tras cerrar sesión) es la dirección exacta de la interfaz, barra final incluida, y cuya audiencia es la de la aplicación. Charm solo acepta llamadas de otro origen a `/token` desde los orígenes de las redirecciones registradas.
 
@@ -400,7 +402,7 @@ Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` *
 ## 8. Construir
 
 ```bash
-mvn test                       # pruebas Java (200)
+mvn test                       # pruebas Java (207)
 mvn package                    # JVM: target/quarkus-app/; construye también la interfaz (Quinoa)
 ```
 
@@ -461,7 +463,7 @@ Actualizar: el mismo `PUT` (o un nuevo build); las réplicas se sustituyen **una
 ## 10. Probar
 
 ```bash
-mvn test                                 # 200 pruebas Java
+mvn test                                 # 207 pruebas Java
 cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 ```
 
@@ -470,6 +472,7 @@ cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 | `NotesResourceTest` | 8 | 401 sin token, 403 sin el rol adecuado, ciclo de vida completo, validación 400, 500 (y no 404) si el almacenamiento no responde, OpenAPI, salud, métricas |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` es público y vacío sin cliente; las direcciones públicas de Charm se deducen del emisor, nunca de la dirección interna `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` frente al realm: un aviso al arrancar si no coinciden (solo variables y partes de realm, ninguna dirección), ninguno si coinciden (mayúsculas, barra final, puerto por defecto, dirección pública o interna), sin realm o sin sobrescritura; un valor mal formado avisa sin lanzar excepción; la sobrescritura sigue ganando y nada llega a un cliente |
+| `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 1 + 1 | tokens firmados de verdad frente a un sustituto local de Charm: sin variable de emisor, la aplicación arranca y solo acepta el emisor que Charm anuncia (realm de la plataforma, realm de una organización), 401 para otro emisor o sin emisor; con la variable, solo su valor |
 | `FileNoteStoreTest` | 15 | archivos nuevos nunca renombrados, orden, dos réplicas sobre la misma carpeta, archivos ausentes o corruptos ignorados, un disco que no responde es un error, se espera a que desaparezca una nota eliminada en otro nodo, identificadores que nunca son rutas |
 | `GraphNoteStoreTest` | 10 | contra un Gdown falso: ruta, autenticación, instrucción **parametrizada**, lectura de las filas, fallo, cuerpo que se detiene o demasiado grande, error largo recortado |
 | `NoteStoresTest` | 3 | elección del almacenamiento: `auto` da `gdown` cuando se proporciona `GLUONIFY_GDOWN_DATABASE`, `memory` si no; un valor explícito manda |
@@ -506,11 +509,11 @@ Una prueba de API se copia de `NotesResourceTest`; una prueba de almacenamiento,
 
 | Síntoma | Causa probable |
 |---|---|
-| 401 en producción | sin token, token caducado, o **audiencia** distinta de `GLUONIFY_SOURCE_OIDC_AUDIENCE`; o `GLUONIFY_SOURCE_OIDC_ISSUER` no coincide con el `iss` del token |
+| 401 en producción | sin token, token caducado, o **audiencia** distinta de `GLUONIFY_SOURCE_OIDC_AUDIENCE`; o `GLUONIFY_SOURCE_OIDC_ISSUER` no coincide con el `iss` del token; o la dirección pública de Charm cambió y la aplicación no se reinició |
 | 500 en cada llamada con token, registro `OIDC Server is not available` tras `PKIX path building failed` | Charm se sirve sobre el TLS interno y la aplicación no confía en la raíz del clúster: SDK anterior a 0.7.5 (`gluonify.sdk.version`: `gluonify-plasma-quarkus-tls` no está en el classpath), o falta `GLUONIFY_CA_FILE` en la instancia (§6) |
 | `/q/health/ready` responde 503 con `notes storage` DOWN aunque Gdown funciona y `GLUONIFY_SERVICE_GDOWN_URL` empieza por `https://` | Gdown sirve su API HTTP sobre el TLS interno y el cliente no confía en la raíz del clúster: construir todo `HttpClient` que llame a un servicio de la plataforma con `GluonifyTls.httpClient(...)` del SDK (raíces del sistema más `GLUONIFY_CA_FILE`), como `GraphNoteStore` y `PlatformResource`, nunca con un simple `HttpClient.newBuilder()` |
 | 403 | token válido pero sin el rol (`source:read` / `source:write`) |
-| No hay botón *Iniciar sesión*, la página nombra `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | falta el identificador de cliente, o se desconoce la dirección pública de Charm (`GLUONIFY_SOURCE_OIDC_ISSUER` en `any` y sin `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
+| No hay botón *Iniciar sesión*, la página nombra `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | falta el identificador de cliente, o se desconoce la dirección pública de Charm (`GLUONIFY_SOURCE_OIDC_ISSUER` y `GLUONIFY_OIDC_ISSUER` sin definir, y sin `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
 | Charm rechaza el inicio de sesión (`redirect_uri`, `invalid_target`) | la redirección del cliente no es exactamente la dirección de la interfaz (barra final incluida), o sus audiencias no incluyen `gluonify-source` |
 | Sesión iniciada, pero 403 en las notas | la cuenta no tiene `source:read` / `source:write` (dar los roles en Charm y volver a iniciar sesión: los roles se leen al iniciar sesión) |
 | La aplicación no recibe tráfico | `/q/health/ready` no responde 200 (¿almacenamiento inaccesible?): `GET /apps/<nombre>` muestra las instancias listas |

@@ -53,7 +53,7 @@ class AuthConfigRealmTest {
     void endpointBaseFollowsTheIssuersRealm() {
 
         assertEquals(CHARM, AuthConfigResource.endpointBase(CHARM, "https://gluonify.lan/realms/gluonify"));
-        assertEquals(CHARM, AuthConfigResource.endpointBase(CHARM, "any"));
+        assertEquals(CHARM, AuthConfigResource.endpointBase(CHARM, ""));
         assertEquals(CHARM, AuthConfigResource.endpointBase(CHARM, null));
         assertEquals(CHARM, AuthConfigResource.endpointBase(CHARM, "https://gluonify.lan/realms/"));
         assertEquals(CHARM + "/realms/org-acme", AuthConfigResource.endpointBase(CHARM, "https://gluonify.lan/realms/org-acme/"));

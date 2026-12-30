@@ -23,8 +23,8 @@ class AuthConfigResourceTest {
     void charmBaseFromTheIssuerOrTheConfiguredAddress() {
         assertEquals(Optional.of("https://gluonify.lan"), AuthConfigResource.charmUrl(Optional.empty(), "https://gluonify.lan/realms/gluonify"));
         assertEquals(Optional.of("https://id.example.com"), AuthConfigResource.charmUrl(Optional.of("https://id.example.com/"), "https://gluonify.lan/realms/gluonify"));
-        assertEquals(Optional.empty(), AuthConfigResource.charmUrl(Optional.empty(), "any"));
-        assertEquals(Optional.empty(), AuthConfigResource.charmUrl(Optional.of("id.example.com"), "any"));
+        assertEquals(Optional.empty(), AuthConfigResource.charmUrl(Optional.empty(), ""));
+        assertEquals(Optional.empty(), AuthConfigResource.charmUrl(Optional.of("id.example.com"), ""));
         assertEquals(Optional.empty(), AuthConfigResource.charmUrl(Optional.of(" "), null));
     }
 }
