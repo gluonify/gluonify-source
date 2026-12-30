@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interface Vue 3 (Vite + vitest), construite par Quinoa
   src/auth.js                   connexion avec Charm (code d'autorisation + PKCE) par le kit @gluonify/ui
   vendor/gluonify-ui/           copie embarquée du kit (gluonify-ui/scripts/sync-vendor.sh, jamais modifiée à la main)
-src/test/java/…                 211 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
+src/test/java/…                 213 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
 deploy/                         exemples : AppSpec, domaine, webhook Photon, base Gdown
 scripts/rename.py               renomme le projet
 ```
@@ -167,7 +167,7 @@ Le service ne **crée** jamais de jeton : il en **vérifie** (mode `quarkus.oidc
 
 | Contrôle | Réglage | Valeur |
 |---|---|---|
-| Signature | clés de Charm, lues à `${GLUONIFY_SERVICE_CHARM_URL}/realms/gluonify` | `GLUONIFY_SERVICE_CHARM_URL` est fournie par la plateforme si l'application est déployée avec `"uses": ["charm"]` |
+| Signature | clés de Charm, lues à `${GLUONIFY_SERVICE_CHARM_URL}/realms/<realm>` : `org-<org>` pour une application d'organisation (`GLUONIFY_OIDC_REALM`, injectée par la plateforme), `gluonify` sinon | `GLUONIFY_SERVICE_CHARM_URL` est fournie par la plateforme si l'application est déployée avec `"uses": ["charm"]` |
 | Émetteur (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER`, sinon `GLUONIFY_OIDC_ISSUER` (injecté par la plateforme) ; vide par défaut : l'émetteur que Charm annonce pour le realm dans son document de découverte. Un jeton d'un autre émetteur, ou sans émetteur, reçoit 401. Si la variable est définie, elle doit être exactement l'émetteur de Charm (`https://<adresse publique de Charm>/realms/<realm>`), jamais `any` |
 | Audience (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, sinon `GLUONIFY_OIDC_AUDIENCE` (injectée par la plateforme : `gluonify-<nom>`, donc `gluonify-gluonify-source` pour une application déployée sous le nom `gluonify-source`) ; hors de la plateforme, le nom du projet (`gluonify-source`) |
 | Expiration | automatique | jetons courts |
@@ -177,13 +177,16 @@ Le service ne **crée** jamais de jeton : il en **vérifie** (mode `quarkus.oidc
 
 **Charm sur le TLS interne de la plateforme** : quand l'adresse de service de Charm (`GLUONIFY_SERVICE_CHARM_URL`) est en `https://`, son certificat est signé par l'autorité interne du cluster, que le JDK ne connaît pas. Rien à configurer : la plateforme donne cette autorité à chaque instance sous forme de fichier (`GLUONIFY_CA_FILE`), et le SDK (`gluonify-plasma-quarkus` 0.7.5 ou plus, par `gluonify-plasma-quarkus-tls`) en définit la configuration TLS `gluonify-root` et y rattache le tenant OIDC dont `quarkus.oidc.auth-server-url` est l'adresse de service de Charm (`quarkus.oidc.tls.tls-configuration-name=gluonify-root`, sauf si vous fixez la vôtre). Seul ce tenant fait confiance à la racine interne ; tout autre serveur garde les autorités du JDK. Sans le fichier, ou avec Charm en `http://` simple, rien ne change (`InternalRootTrustTest`).
 
-**Obtenir un jeton de test** (l'administrateur de la plateforme, avec le jeton d'administration de Charm) :
+**Obtenir un jeton de test.** Le jeton accepté dépend de l'endroit où tourne l'application :
+
+- **Déployée pour une organisation** (ce que font les spécifications de `deploy/`) : seulement un jeton de son realm, `org-<org>`, et seule la connexion en donne un. Ouvrez `https://<nom>.<zone>/`, connectez-vous avec un utilisateur du realm qui a `source:read` et `source:write`, et copiez le jeton de l'en-tête `Authorization` d'une requête vers `/api` (onglet réseau des outils de développement du navigateur). Il expire vite, et il est aussi sensible qu'un mot de passe. Un jeton de `POST /v1/tokens` appartient au realm de la plateforme : cette application y répond 401.
+- **Hors de la plateforme, sur le realm de la plateforme** (sans `GLUONIFY_OIDC_REALM`, audience par défaut) : l'administrateur de la plateforme en émet un avec le jeton d'administration de Charm (`APP_URL` : l'adresse de votre application) :
 
 ```bash
 curl -s -X POST "$CHARM_URL/v1/tokens" -H "Authorization: Bearer $GLUONIFY_CHARM_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"sub":"ada","audience":"gluonify-source","ttlSeconds":3600,"roles":["source:read","source:write"]}'
 # -> {"token": "eyJ…"}
-curl -s https://gluonify-source.<zone>/api/notes -H "Authorization: Bearer eyJ…"
+curl -s "$APP_URL/api/notes" -H "Authorization: Bearer eyJ…"
 ```
 
 Une valeur d'audience différente (`"audience": "autre"`) donne **401** ; un jeton valide sans le bon rôle donne **403**.
@@ -194,7 +197,7 @@ L'interface ne demande jamais de mot de passe et ne vous fait jamais coller de j
 
 1. La page demande `GET /api/auth-config` (public) : l'identifiant de client, les adresses **publiques** de Charm (`/authorize`, `/token`, `/logout`) et `signInRequired` (faux sous `mvn quarkus:dev` : l'API n'y demande aucun jeton, l'interface montre donc tout).
 2. **Se connecter** envoie le navigateur sur la page de Charm : la personne y tape son nom d'utilisateur et son mot de passe, **là**, jamais dans l'application. Charm renvoie le navigateur vers l'interface (`https://<adresse de l'interface>/?code=…&state=…`).
-3. L'interface vérifie `state`, échange le code avec son vérificateur PKCE sur `/token` de Charm et obtient un jeton d'audience `gluonify-source` dont la revendication `roles` porte les rôles du compte (`source:read`, `source:write`). Le jeton est gardé pour l'onglet (`sessionStorage`), renouvelé par le jeton de rafraîchissement avant son expiration et envoyé en `Authorization: Bearer` à `/api`.
+3. L'interface vérifie `state`, échange le code avec son vérificateur PKCE sur `/token` de Charm et obtient un jeton d'audience `gluonify-<nom>` (`gluonify-source` hors de la plateforme) dont la revendication `roles` porte les rôles du compte (`source:read`, `source:write`). Le jeton est gardé pour l'onglet (`sessionStorage`), renouvelé par le jeton de rafraîchissement avant son expiration et envoyé en `Authorization: Bearer` à `/api`.
 4. **Se déconnecter** oublie le jeton, prévient les autres onglets et ferme la session de Charm (`/logout` avec `id_token_hint`). Un 401 de l'API (jeton expiré ou révoqué) remontre la connexion.
 
 Déconnectée, la page ne montre qu'une courte explication et le bouton **Se connecter** : les notes, les documents et la section de la plateforme demandent tous un jeton.
@@ -339,7 +342,7 @@ Le SDK est servi par le dépôt Maven de **gluonify-sea** (lecture publique : au
 - quand Crystallon refuse le jeton de l'application, la réponse est un 502 et non un 403 : l'appelant n'y peut rien, le déploiement oui (construire par Bup avec le SDK 0.7.1 ou suivant, qui le déduit, ou déclarer `crystallon` dans les `uses` de la spécification) ;
 - sous `mvn quarkus:dev` cette API ne demande aucun jeton, mais Crystallon en demande un : lancez une fois `gluonify login gluonify.lan` (ou votre zone), dans votre navigateur, et le SDK utilise votre jeton de développeur et l'adresse publique de Crystallon : aucune variable à définir.
 
-**Transmettre le jeton de l'appelant (facultatif).** Si Crystallon doit voir la **personne** qui appelle l'application (ses rôles, son organisation) plutôt que l'application, remplacez le client par défaut par le vôtre : un bean du même type l'emporte sur celui par défaut. Le jeton envoyé par la personne doit alors porter, en plus de l'audience et du rôle de cette application (`gluonify-source`, `source:read`), l'audience `gluonify-crystallon` et le rôle `gluonify:crystallon:render` (Charm met plusieurs audiences dans un jeton, 8 au plus ; le préfixe `gluonify:` est réservé à la plateforme, c'est donc l'administrateur qui l'émet), et un appel fait hors requête n'a aucun jeton à transmettre. Ce n'est pas le défaut et ce dépôt ne le contient pas :
+**Transmettre le jeton de l'appelant (facultatif).** Si Crystallon doit voir la **personne** qui appelle l'application (ses rôles, son organisation) plutôt que l'application, remplacez le client par défaut par le vôtre : un bean du même type l'emporte sur celui par défaut. Le jeton envoyé par la personne doit alors porter, en plus de l'audience et du rôle de cette application (`gluonify-source`, `source:read`), l'audience `gluonify-crystallon` et le rôle `gluonify:crystallon:render` (Charm met plusieurs audiences dans un jeton, 8 au plus ; le préfixe `gluonify:` est réservé à la plateforme, c'est donc l'administrateur qui l'émet), et un appel fait hors requête n'a aucun jeton à transmettre. Cela ne fonctionne que si l'application accepte les jetons du realm de la plateforme : Crystallon n'accepte jamais un jeton de `org-<org>`, une application d'organisation garde donc le défaut, son propre jeton. Ce n'est pas le défaut et ce dépôt ne le contient pas :
 
 ```java
 @Produces @Singleton   // a bean of your own replaces the default one
@@ -402,7 +405,7 @@ Déclarez-la dans `"uses"` : la plateforme fournit `GLUONIFY_SERVICE_<APP>_URL` 
 ## 8. Construire
 
 ```bash
-mvn test                       # tests Java (211)
+mvn test                       # tests Java (213)
 mvn package                    # JVM : target/quarkus-app/ ; construit aussi l'interface (Quinoa)
 ```
 
@@ -464,7 +467,7 @@ Mettre à jour : même `PUT` (ou nouveau build) ; les répliques sont remplacée
 ## 10. Tester
 
 ```bash
-mvn test                                 # 211 tests Java
+mvn test                                 # 213 tests Java
 cd src/main/webui && npm install && npm test   # 53 tests d'interface
 ```
 
@@ -473,7 +476,7 @@ cd src/main/webui && npm install && npm test   # 53 tests d'interface
 | `NotesResourceTest` | 8 | 401 sans jeton, 403 sans le bon rôle, cycle de vie complet, validation 400, 500 (et non 404) si le stockage ne répond pas, OpenAPI, santé, mesures |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` est public et vide sans client ; les adresses publiques de Charm sont déduites de l'émetteur, jamais de l'adresse interne `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` face au realm : un avertissement au démarrage en cas de désaccord (variables et parties realm seulement, aucune adresse), aucun en cas d'accord (casse, barre finale, port par défaut, adresse publique ou interne), sans realm ou sans surcharge ; une valeur malformée avertit sans lever d'exception ; la surcharge l'emporte toujours et rien n'atteint un client ; un avertissement pour `any` |
-| `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 1 + 1 | jetons réellement signés, face à un substitut local de Charm : sans variable d'émetteur, l'application démarre et n'accepte que l'émetteur annoncé par Charm (realm de la plateforme, realm d'une organisation), 401 pour un autre émetteur ou sans émetteur ; avec la variable, seulement sa valeur |
+| `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | jetons réellement signés, face à un substitut local de Charm : sans variable d'émetteur, l'application démarre et n'accepte que l'émetteur annoncé par Charm (realm de la plateforme, realm d'une organisation), 401 pour un autre émetteur ou sans émetteur ; avec la variable, seulement sa valeur |
 | `FileNoteStoreTest` | 15 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers absents ou corrompus ignorés, un disque qui ne répond pas est une erreur, une note supprimée sur un autre nœud a le temps de quitter la liste, identifiants jamais des chemins |
 | `GraphNoteStoreTest` | 10 | contre un faux Gdown : chemin, authentification, instruction **paramétrée**, lecture des lignes, échec, corps qui se fige ou trop grand, erreur longue coupée |
 | `NoteStoresTest` | 3 | choix du stockage : `auto` donne `gdown` quand `GLUONIFY_GDOWN_DATABASE` est fourni, `memory` sinon ; une valeur explicite l'emporte |
@@ -515,7 +518,7 @@ Un test d'API se copie de `NotesResourceTest` ; un test de stockage de `FileNote
 | `/q/health/ready` répond 503 avec `notes storage` DOWN alors que Gdown fonctionne et que `GLUONIFY_SERVICE_GDOWN_URL` commence par `https://` | Gdown sert son API HTTP sur le TLS interne et le client ne fait pas confiance à la racine du cluster : construire tout `HttpClient` qui appelle un service de la plateforme avec `GluonifyTls.httpClient(...)` du SDK (racines du système plus `GLUONIFY_CA_FILE`), comme `GraphNoteStore` et `PlatformResource`, jamais avec un simple `HttpClient.newBuilder()` |
 | 403 | jeton valide mais sans le rôle (`source:read` / `source:write`) |
 | Pas de bouton *Se connecter*, la page cite `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | l'identifiant de client n'est pas fourni, ou l'adresse publique de Charm est inconnue (`GLUONIFY_SOURCE_OIDC_ISSUER` et `GLUONIFY_OIDC_ISSUER` non définis, et pas de `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
-| Charm refuse la connexion (`redirect_uri`, `invalid_target`) | la redirection du client n'est pas exactement l'adresse de l'interface (barre finale comprise), ou ses audiences ne contiennent pas `gluonify-source` |
+| Charm refuse la connexion (`redirect_uri`, `invalid_target`) | la redirection du client n'est pas exactement l'adresse de l'interface (barre finale comprise), ou ses audiences ne contiennent pas celle de l'application : `gluonify-<nom>` sur la plateforme, `gluonify-source` en dehors |
 | Connecté, mais 403 sur les notes | le compte n'a pas `source:read` / `source:write` (donner les rôles dans Charm, puis se déconnecter et se reconnecter : les rôles sont lus à la connexion) |
 | L'application ne reçoit pas de trafic | `/q/health/ready` ne répond pas 200 (stockage injoignable ?) : `GET /apps/<nom>` montre les instances prêtes |
 | `store=gdown` : « source.graph.url is empty » | l'application n'est pas déployée avec `"uses": ["gdown"]` |

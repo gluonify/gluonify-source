@@ -37,14 +37,18 @@ public class AuthConfigResource {
     private final SourceConfig config;
     private final boolean oidcEnabled;
     private final String issuer;
+    private final String realmUrl;
 
     @Inject
     public AuthConfigResource(final SourceConfig config, @ConfigProperty(name = "quarkus.oidc.enabled", defaultValue = "true") final boolean oidcEnabled,
-            @ConfigProperty(name = "quarkus.oidc.token.issuer") final Optional<String> issuer) {
+            @ConfigProperty(name = "quarkus.oidc.token.issuer") final Optional<String> issuer,
+            @ConfigProperty(name = "quarkus.oidc.auth-server-url") final Optional<String> authServerUrl) {
         this.config = config;
         this.oidcEnabled = oidcEnabled;
         // empty when no variable gives it: Quarkus then checks the issuer Charm announces, and no endpoint is derived from it here
         this.issuer = issuer.orElse("");
+        // the realm of the keys when there is no issuer; only its name is used, never its address, which is internal
+        this.realmUrl = issuer.or(() -> authServerUrl).orElse("");
     }
 
     @GET
@@ -55,7 +59,7 @@ public class AuthConfigResource {
         Optional<String> client = a.clientId().map(String::strip).filter(s -> !s.isEmpty());
         Optional<String> charm = charmUrl(a.charmUrl(), issuer);
         if (client.isEmpty() || charm.isEmpty()) return new AuthConfig(oidcEnabled, null, null, null, null, a.scope());
-        String base = endpointBase(charm.get(), issuer);
+        String base = endpointBase(charm.get(), realmUrl);
         String protocol = base.equals(charm.get()) ? "" : "/protocol/openid-connect";
         return new AuthConfig(oidcEnabled, client.get(), base + protocol + (protocol.isEmpty() ? "/authorize" : "/auth"), base + protocol + "/token",
                 base + protocol + "/logout", a.scope());
@@ -65,7 +69,7 @@ public class AuthConfigResource {
      * Base of the browser endpoints: Charm's public address for the platform realm, {@code <charm>/realms/<realm>} for any other realm (an organization's).
      *
      * @param charm  Charm's public address
-     * @param issuer the token issuer
+     * @param issuer the token issuer, or the address the realm's keys are read at
      * @return the base the endpoint paths are appended to
      */
     static String endpointBase(final String charm, final String issuer) {

@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 die Vue-3-Oberfläche (Vite + vitest), von Quinoa gebaut
   src/auth.js                   Anmeldung bei Charm (Autorisierungscode + PKCE) über das Kit @gluonify/ui
   vendor/gluonify-ui/           eingebettete Kopie des Kits (gluonify-ui/scripts/sync-vendor.sh, nie von Hand bearbeitet)
-src/test/java/…                 211 Java-Tests; src/main/webui/src/*.test.js: 53 Oberflächentests
+src/test/java/…                 213 Java-Tests; src/main/webui/src/*.test.js: 53 Oberflächentests
 deploy/                         Beispiele: AppSpec, Domain, Photon-Webhook, Gdown-Datenbank
 scripts/rename.py               benennt das Projekt um
 ```
@@ -167,7 +167,7 @@ Der Dienst **erzeugt** nie ein Token: Er **prüft** welche (Modus `quarkus.oidc.
 
 | Kontrolle | Einstellung | Wert |
 |---|---|---|
-| Signatur | Schlüssel von Charm, gelesen unter `${GLUONIFY_SERVICE_CHARM_URL}/realms/gluonify` | `GLUONIFY_SERVICE_CHARM_URL` wird von der Plattform bereitgestellt, wenn die Anwendung mit `"uses": ["charm"]` deployt wird |
+| Signatur | Schlüssel von Charm, gelesen unter `${GLUONIFY_SERVICE_CHARM_URL}/realms/<realm>`: `org-<org>` für eine Anwendung einer Organisation (`GLUONIFY_OIDC_REALM`, von der Plattform injiziert), sonst `gluonify` | `GLUONIFY_SERVICE_CHARM_URL` wird von der Plattform bereitgestellt, wenn die Anwendung mit `"uses": ["charm"]` deployt wird |
 | Aussteller (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER`, sonst `GLUONIFY_OIDC_ISSUER` (von der Plattform injiziert); standardmäßig leer: der Aussteller, den Charm für den Realm in seinem Discovery-Dokument bekannt gibt. Ein Token eines anderen Ausstellers oder ohne Aussteller erhält 401. Wenn gesetzt, muss der Wert genau der Aussteller von Charm sein (`https://<öffentliche Adresse von Charm>/realms/<realm>`), niemals `any` |
 | Audience (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, sonst `GLUONIFY_OIDC_AUDIENCE` (von der Plattform injiziert: `gluonify-<name>`, also `gluonify-gluonify-source` für eine als `gluonify-source` bereitgestellte Anwendung); außerhalb der Plattform der Projektname (`gluonify-source`) |
 | Ablauf | automatisch | kurzlebige Tokens |
@@ -177,13 +177,16 @@ Der Dienst **erzeugt** nie ein Token: Er **prüft** welche (Modus `quarkus.oidc.
 
 **Charm über das interne TLS der Plattform**: Ist die Dienstadresse von Charm (`GLUONIFY_SERVICE_CHARM_URL`) `https://`, so ist sein Zertifikat von der internen Zertifizierungsstelle des Clusters signiert, die das JDK nicht kennt. Nichts zu konfigurieren: Die Plattform gibt jeder Instanz diese Stelle als Datei (`GLUONIFY_CA_FILE`), und das SDK (`gluonify-plasma-quarkus` 0.7.5 oder neuer, über `gluonify-plasma-quarkus-tls`) definiert daraus die TLS-Konfiguration `gluonify-root` und weist sie dem OIDC-Tenant zu, dessen `quarkus.oidc.auth-server-url` die Dienstadresse von Charm ist (`quarkus.oidc.tls.tls-configuration-name=gluonify-root`, sofern Sie keine eigene setzen). Nur dieser Tenant vertraut der internen Wurzel; jeder andere Server behält die Zertifizierungsstellen des JDK. Ohne die Datei oder mit Charm über einfaches `http://` ändert sich nichts (`InternalRootTrustTest`).
 
-**Ein Test-Token erhalten** (der Plattformadministrator, mit dem Administrations-Token von Charm):
+**Ein Test-Token erhalten.** Welches Token akzeptiert wird, hängt davon ab, wo die Anwendung läuft:
+
+- **Für eine Organisation bereitgestellt** (wie mit den Spezifikationen in `deploy/`): nur ein Token ihres Realms `org-<org>`, und nur die Anmeldung liefert eines. Öffnen Sie `https://<name>.<zone>/`, melden Sie sich mit einem Benutzer des Realms an, der `source:read` und `source:write` hat, und kopieren Sie das Token aus dem Header `Authorization` einer Anfrage an `/api` (Netzwerk-Tab der Entwicklerwerkzeuge des Browsers). Es ist kurzlebig und so vertraulich wie ein Passwort. Ein Token von `POST /v1/tokens` gehört zum Plattform-Realm: Diese Anwendung beantwortet es mit 401.
+- **Außerhalb der Plattform, mit dem Plattform-Realm** (ohne `GLUONIFY_OIDC_REALM`, Standard-Audience): Der Plattformadministrator stellt eines mit dem Administrations-Token von Charm aus (`APP_URL`: die Adresse Ihrer Anwendung):
 
 ```bash
 curl -s -X POST "$CHARM_URL/v1/tokens" -H "Authorization: Bearer $GLUONIFY_CHARM_ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"sub":"ada","audience":"gluonify-source","ttlSeconds":3600,"roles":["source:read","source:write"]}'
 # -> {"token": "eyJ…"}
-curl -s https://gluonify-source.<zone>/api/notes -H "Authorization: Bearer eyJ…"
+curl -s "$APP_URL/api/notes" -H "Authorization: Bearer eyJ…"
 ```
 
 Ein abweichender Audience-Wert (`"audience": "other"`) ergibt **401**; ein gültiges Token ohne die passende Rolle ergibt **403**.
@@ -194,7 +197,7 @@ Die Oberfläche fragt nie nach einem Passwort und lässt nie ein Token einfügen
 
 1. Die Seite fragt `GET /api/auth-config` (öffentlich): die Client-ID, die **öffentlichen** Adressen von Charm (`/authorize`, `/token`, `/logout`) und `signInRequired` (falsch unter `mvn quarkus:dev`: dort verlangt die API kein Token, die Oberfläche zeigt also alles).
 2. **Anmelden** schickt den Browser auf die Seite von Charm: die Person gibt Benutzername und Passwort **dort** ein, nie in der Anwendung. Charm schickt den Browser zur Oberfläche zurück (`https://<Adresse der Oberfläche>/?code=…&state=…`).
-3. Die Oberfläche prüft `state`, tauscht den Code mit ihrem PKCE-Verifier bei `/token` von Charm und erhält ein Token mit der Audience `gluonify-source`, dessen Claim `roles` die Rollen des Kontos trägt (`source:read`, `source:write`). Das Token wird für den Tab aufbewahrt (`sessionStorage`), vor Ablauf mit dem Refresh-Token erneuert und als `Authorization: Bearer` an `/api` gesendet.
+3. Die Oberfläche prüft `state`, tauscht den Code mit ihrem PKCE-Verifier bei `/token` von Charm und erhält ein Token mit der Audience `gluonify-<name>` (`gluonify-source` außerhalb der Plattform), dessen Claim `roles` die Rollen des Kontos trägt (`source:read`, `source:write`). Das Token wird für den Tab aufbewahrt (`sessionStorage`), vor Ablauf mit dem Refresh-Token erneuert und als `Authorization: Bearer` an `/api` gesendet.
 4. **Abmelden** vergisst das Token, benachrichtigt die anderen Tabs und beendet die Sitzung bei Charm (`/logout` mit `id_token_hint`). Ein 401 der API (Token abgelaufen oder widerrufen) zeigt wieder die Anmeldung.
 
 Abgemeldet zeigt die Seite nur eine kurze Erklärung und die Schaltfläche **Anmelden**: Notizen, Dokumente und der Plattformabschnitt brauchen alle ein Token.
@@ -339,7 +342,7 @@ Das SDK wird vom Maven-Repository von **gluonify-sea** geliefert (öffentlich le
 - Wenn Crystallon das Token der Anwendung ablehnt, ist die Antwort ein 502 und kein 403: Der Aufrufer kann es nicht beheben, das Deployment schon (mit Bup und SDK 0.7.1 oder neuer bauen, das ihn ableitet, oder `crystallon` in den `uses` der Spezifikation deklarieren);
 - Unter `mvn quarkus:dev` verlangt diese API kein Token, Crystallon aber schon: Führen Sie einmal `gluonify login gluonify.lan` (oder Ihre Zone) in Ihrem Browser aus, und das SDK verwendet Ihr Entwickler-Token und die öffentliche Adresse von Crystallon: keine Variable zu setzen.
 
-**Das Token des Aufrufers weiterleiten (optional).** Soll Crystallon die **Person** sehen, die die Anwendung aufruft (ihre Rollen, ihre Organisation), statt der Anwendung, ersetzen Sie den Standard-Client durch einen eigenen: Ein Bean desselben Typs hat Vorrang vor dem Standard. Das Token der Person muss dann außer der Audience und der Rolle dieser Anwendung (`gluonify-source`, `source:read`) die Audience `gluonify-crystallon` und die Rolle `gluonify:crystallon:render` tragen (Charm packt mehrere Audiences in ein Token, höchstens 8; das Präfix `gluonify:` ist der Plattform vorbehalten, also stellt es der Administrator aus), und ein Aufruf außerhalb einer Anfrage hat kein Token zum Weiterleiten. Das ist nicht der Standard, und dieses Repository enthält es nicht:
+**Das Token des Aufrufers weiterleiten (optional).** Soll Crystallon die **Person** sehen, die die Anwendung aufruft (ihre Rollen, ihre Organisation), statt der Anwendung, ersetzen Sie den Standard-Client durch einen eigenen: Ein Bean desselben Typs hat Vorrang vor dem Standard. Das Token der Person muss dann außer der Audience und der Rolle dieser Anwendung (`gluonify-source`, `source:read`) die Audience `gluonify-crystallon` und die Rolle `gluonify:crystallon:render` tragen (Charm packt mehrere Audiences in ein Token, höchstens 8; das Präfix `gluonify:` ist der Plattform vorbehalten, also stellt es der Administrator aus), und ein Aufruf außerhalb einer Anfrage hat kein Token zum Weiterleiten. Das funktioniert nur, wenn die Anwendung Tokens des Plattform-Realms akzeptiert: Crystallon akzeptiert nie ein Token von `org-<org>`, eine Anwendung einer Organisation behält also den Standard, ihr eigenes Token. Das ist nicht der Standard, und dieses Repository enthält es nicht:
 
 ```java
 @Produces @Singleton   // a bean of your own replaces the default one
@@ -402,7 +405,7 @@ Deklarieren Sie sie in `"uses"`: Die Plattform stellt `GLUONIFY_SERVICE_<APP>_UR
 ## 8. Bauen
 
 ```bash
-mvn test                       # Java-Tests (211)
+mvn test                       # Java-Tests (213)
 mvn package                    # JVM: target/quarkus-app/; baut auch die Oberfläche (Quinoa)
 ```
 
@@ -464,7 +467,7 @@ Aktualisieren: dasselbe `PUT` (oder ein neuer Build); die Replikate werden **nac
 ## 10. Testen
 
 ```bash
-mvn test                                 # 211 Java-Tests
+mvn test                                 # 213 Java-Tests
 cd src/main/webui && npm install && npm test   # 53 Oberflächentests
 ```
 
@@ -473,7 +476,7 @@ cd src/main/webui && npm install && npm test   # 53 Oberflächentests
 | `NotesResourceTest` | 8 | 401 ohne Token, 403 ohne die passende Rolle, vollständiger Lebenszyklus, Validierung 400, 500 (nicht 404), wenn der Speicher nicht antwortet, OpenAPI, Gesundheit, Metriken |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` ist öffentlich und ohne Client leer; die öffentlichen Adressen von Charm werden aus dem Aussteller abgeleitet, nie aus der internen Adresse `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` gegenüber dem Realm: eine Startwarnung bei Abweichung (nur Variablen und Realm-Teile, keine Adresse), keine bei Übereinstimmung (Schreibweise, abschließender Schrägstrich, Standardport, öffentliche oder interne Adresse), ohne Realm oder ohne Überschreibung; ein fehlerhafter Wert warnt, ohne eine Ausnahme zu werfen; die Überschreibung gilt weiter und nichts erreicht einen Client; eine Warnung für `any` |
-| `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 1 + 1 | echt signierte Tokens gegen einen lokalen Ersatz für Charm: Ohne Aussteller-Variable startet die Anwendung und akzeptiert nur den Aussteller, den Charm bekannt gibt (Realm der Plattform, Realm einer Organisation), 401 für einen anderen oder fehlenden Aussteller; mit der Variable nur deren Wert |
+| `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | echt signierte Tokens gegen einen lokalen Ersatz für Charm: Ohne Aussteller-Variable startet die Anwendung und akzeptiert nur den Aussteller, den Charm bekannt gibt (Realm der Plattform, Realm einer Organisation), 401 für einen anderen oder fehlenden Aussteller; mit der Variable nur deren Wert |
 | `FileNoteStoreTest` | 15 | neue Dateien nie umbenannt, Reihenfolge, zwei Replikate im selben Ordner, fehlende oder beschädigte Dateien ignoriert, ein nicht antwortender Datenträger ist ein Fehler, auf das Verschwinden einer auf einem anderen Knoten gelöschten Notiz wird gewartet, Kennungen nie Pfade |
 | `GraphNoteStoreTest` | 10 | gegen ein gefälschtes Gdown: Pfad, Authentifizierung, **parametrisierte** Anweisung, Lesen der Zeilen, Fehlschlag, stockender oder zu großer Body, gekürzte lange Fehlermeldung |
 | `NoteStoresTest` | 3 | Wahl des Speichers: `auto` ergibt `gdown`, wenn `GLUONIFY_GDOWN_DATABASE` bereitgestellt wird, sonst `memory`; ein expliziter Wert hat Vorrang |
@@ -515,7 +518,7 @@ Ein API-Test wird von `NotesResourceTest` kopiert; ein Speichertest von `FileNot
 | `/q/health/ready` antwortet 503 mit `notes storage` DOWN, obwohl Gdown läuft und `GLUONIFY_SERVICE_GDOWN_URL` mit `https://` beginnt | Gdown liefert seine HTTP-API über das interne TLS aus und der Client vertraut der Wurzel des Clusters nicht: jeden `HttpClient`, der einen Plattformdienst aufruft, mit `GluonifyTls.httpClient(...)` des SDK bauen (Systemwurzeln plus `GLUONIFY_CA_FILE`), wie `GraphNoteStore` und `PlatformResource`, nie mit einem einfachen `HttpClient.newBuilder()` |
 | 403 | gültiges Token, aber ohne die Rolle (`source:read` / `source:write`) |
 | Keine Schaltfläche *Anmelden*, die Seite nennt `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | die Client-ID fehlt, oder die öffentliche Adresse von Charm ist unbekannt (`GLUONIFY_SOURCE_OIDC_ISSUER` und `GLUONIFY_OIDC_ISSUER` nicht gesetzt, und kein `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
-| Charm lehnt die Anmeldung ab (`redirect_uri`, `invalid_target`) | die Weiterleitung des Clients ist nicht genau die Adresse der Oberfläche (abschließender Schrägstrich inbegriffen), oder seine Audiences enthalten `gluonify-source` nicht |
+| Charm lehnt die Anmeldung ab (`redirect_uri`, `invalid_target`) | die Weiterleitung des Clients ist nicht genau die Adresse der Oberfläche (abschließender Schrägstrich inbegriffen), oder seine Audiences enthalten die der Anwendung nicht: `gluonify-<name>` auf der Plattform, `gluonify-source` außerhalb |
 | Angemeldet, aber 403 bei den Notizen | dem Konto fehlt `source:read` / `source:write` (Rollen in Charm vergeben, dann ab- und wieder anmelden: die Rollen werden bei der Anmeldung gelesen) |
 | Die Anwendung erhält keinen Verkehr | `/q/health/ready` antwortet nicht mit 200 (Speicher nicht erreichbar?): `GET /apps/<name>` zeigt die bereiten Instanzen |
 | `store=gdown`: »source.graph.url is empty« | die Anwendung ist nicht mit `"uses": ["gdown"]` deployt |

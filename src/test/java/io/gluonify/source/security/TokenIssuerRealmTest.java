@@ -1,5 +1,7 @@
 package io.gluonify.source.security;
 
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -30,7 +32,7 @@ class TokenIssuerRealmTest {
         @Override
         public Map<String, String> getConfigOverrides() {
 
-            return Map.of(ENABLED, "true", "GLUONIFY_OIDC_REALM", "org-acme");
+            return Map.of(ENABLED, "true", "GLUONIFY_OIDC_REALM", "org-acme", "GLUONIFY_OIDC_CLIENT_ID", "app-source", "GLUONIFY_OIDC_PUBLIC_URL", LocalCharm.PUBLIC);
         }
     }
 
@@ -39,5 +41,12 @@ class TokenIssuerRealmTest {
 
         assertEquals(200, TokenIssuerTest.status(signer.apply(TokenIssuerTest.claims(LocalCharm.ORG_ISSUER))));
         assertEquals(401, TokenIssuerTest.status(signer.apply(TokenIssuerTest.claims(LocalCharm.ISSUER))));
+    }
+
+    @Test
+    void theInterfaceSignsInToTheOrganizationsRealm() {
+
+        given().when().get("/api/auth-config").then().statusCode(200)
+                .body("clientId", is("app-source")).body("authorizationUrl", is(LocalCharm.ORG_ISSUER + "/protocol/openid-connect/auth"));
     }
 }
