@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interfaccia Vue 3 (Vite + vitest), compilata da Quinoa
   src/auth.js                   accesso con Charm (codice di autorizzazione + PKCE) tramite il kit @gluonify/ui
   vendor/gluonify-ui/           copia inclusa del kit (gluonify-ui/scripts/sync-vendor.sh, mai modificata a mano)
-src/test/java/…                 213 test Java; src/main/webui/src/*.test.js: 53 test di interfaccia
+src/test/java/…                 214 test Java; src/main/webui/src/*.test.js: 53 test di interfaccia
 deploy/                         esempi: AppSpec, dominio, webhook Photon, database Gdown
 scripts/rename.py               rinomina il progetto
 ```
@@ -405,7 +405,7 @@ La dichiari in `"uses"`: la piattaforma fornisce `GLUONIFY_SERVICE_<APP>_URL` **
 ## 8. Compilare
 
 ```bash
-mvn test                       # test Java (213)
+mvn test                       # test Java (214)
 mvn package                    # JVM: target/quarkus-app/; compila anche l'interfaccia (Quinoa)
 ```
 
@@ -467,7 +467,7 @@ Aggiornare: stesso `PUT` (o nuovo build); le repliche vengono sostituite **una a
 ## 10. Testare
 
 ```bash
-mvn test                                 # 213 test Java
+mvn test                                 # 214 test Java
 cd src/main/webui && npm install && npm test   # 53 test di interfaccia
 ```
 
@@ -477,6 +477,7 @@ cd src/main/webui && npm install && npm test   # 53 test di interfaccia
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` è pubblico e vuoto senza client; gli indirizzi pubblici di Charm sono dedotti dall'emittente, mai dall'indirizzo interno `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` rispetto al realm: un avviso all'avvio se non corrispondono (solo variabili e parti di realm, nessun indirizzo), nessuno se corrispondono (maiuscole, barra finale, porta predefinita, indirizzo pubblico o interno), senza realm o senza sovrascrittura; un valore malformato avvisa senza eccezioni; la sovrascrittura vince sempre e nulla raggiunge un client; un avviso per `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | token realmente firmati, con un sostituto locale di Charm: senza variabile dell'emittente, l'applicazione si avvia e accetta solo l'emittente annunciato da Charm (realm della piattaforma, realm di un'organizzazione), 401 per un altro emittente o senza emittente; con la variabile, solo il suo valore |
+| `TokenAlgorithmTest` | 1 | Charm firma solo in ES256: una restrizione dell'algoritmo del token in `application.properties` che lo esclude è rifiutata |
 | `FileNoteStoreTest` | 15 | file nuovi mai rinominati, ordine, due repliche sulla stessa cartella, file assenti o corrotti ignorati, un disco che non risponde è un errore, si attende che sparisca una nota eliminata su un altro nodo, identificatori mai percorsi |
 | `GraphNoteStoreTest` | 10 | contro un falso Gdown: percorso, autenticazione, istruzione **parametrizzata**, lettura delle righe, errore, corpo che si blocca o troppo grande, errore lungo troncato |
 | `NoteStoresTest` | 3 | scelta dell'archiviazione: `auto` dà `gdown` quando viene fornito `GLUONIFY_GDOWN_DATABASE`, `memory` altrimenti; un valore esplicito prevale |

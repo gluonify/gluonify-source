@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 la interfaz Vue 3 (Vite + vitest), construida por Quinoa
   src/auth.js                   inicio de sesión con Charm (código de autorización + PKCE) mediante el kit @gluonify/ui
   vendor/gluonify-ui/           copia incluida del kit (gluonify-ui/scripts/sync-vendor.sh, nunca se edita a mano)
-src/test/java/…                 213 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
+src/test/java/…                 214 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
 deploy/                         ejemplos: AppSpec, dominio, webhook de Photon, base Gdown
 scripts/rename.py               renombra el proyecto
 ```
@@ -405,7 +405,7 @@ Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` *
 ## 8. Construir
 
 ```bash
-mvn test                       # pruebas Java (213)
+mvn test                       # pruebas Java (214)
 mvn package                    # JVM: target/quarkus-app/; construye también la interfaz (Quinoa)
 ```
 
@@ -467,7 +467,7 @@ Actualizar: el mismo `PUT` (o un nuevo build); las réplicas se sustituyen **una
 ## 10. Probar
 
 ```bash
-mvn test                                 # 213 pruebas Java
+mvn test                                 # 214 pruebas Java
 cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 ```
 
@@ -477,6 +477,7 @@ cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` es público y vacío sin cliente; las direcciones públicas de Charm se deducen del emisor, nunca de la dirección interna `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` frente al realm: un aviso al arrancar si no coinciden (solo variables y partes de realm, ninguna dirección), ninguno si coinciden (mayúsculas, barra final, puerto por defecto, dirección pública o interna), sin realm o sin sobrescritura; un valor mal formado avisa sin lanzar excepción; la sobrescritura sigue ganando y nada llega a un cliente; un aviso para `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | tokens firmados de verdad frente a un sustituto local de Charm: sin variable de emisor, la aplicación arranca y solo acepta el emisor que Charm anuncia (realm de la plataforma, realm de una organización), 401 para otro emisor o sin emisor; con la variable, solo su valor |
+| `TokenAlgorithmTest` | 1 | Charm solo firma con ES256: se rechaza una restricción del algoritmo del token en `application.properties` que lo excluya |
 | `FileNoteStoreTest` | 15 | archivos nuevos nunca renombrados, orden, dos réplicas sobre la misma carpeta, archivos ausentes o corruptos ignorados, un disco que no responde es un error, se espera a que desaparezca una nota eliminada en otro nodo, identificadores que nunca son rutas |
 | `GraphNoteStoreTest` | 10 | contra un Gdown falso: ruta, autenticación, instrucción **parametrizada**, lectura de las filas, fallo, cuerpo que se detiene o demasiado grande, error largo recortado |
 | `NoteStoresTest` | 3 | elección del almacenamiento: `auto` da `gdown` cuando se proporciona `GLUONIFY_GDOWN_DATABASE`, `memory` si no; un valor explícito manda |

@@ -77,11 +77,11 @@ public class AuthConfigResource {
         return realm.isEmpty() || PLATFORM_REALM.equals(realm) ? charm : charm + REALMS + realm;
     }
 
-    /** The realm name in the issuer ({@code <charm>/realms/<realm>}), empty when there is none. */
+    /** The realm name in the issuer ({@code <charm>/realms/<realm>}), without a query or a fragment after it; empty when there is none. */
     private static String realmOf(final String issuer) {
         if (issuer == null) return "";
         final int i = issuer.indexOf(REALMS);
-        return i < 0 ? "" : stripTrailingSlashes(issuer.substring(i + REALMS.length()));
+        return i < 0 ? "" : stripTrailingSlashes(issuer.substring(i + REALMS.length()).split("[?#]", 2)[0]);
     }
 
     /** Linear-time replacement of {@code replaceAll("/+$", "")}, which backtracks on a long run of slashes. */

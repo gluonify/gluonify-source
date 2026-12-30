@@ -14,8 +14,8 @@ import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
-import java.security.interfaces.RSAPublicKey;
-import java.util.Arrays;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -23,7 +23,7 @@ import java.util.function.UnaryOperator;
 
 /**
  * A stand-in for Charm on the loopback, so that Quarkus OIDC verifies tokens for real: the discovery document of the platform realm and of the realm of one
- * organization, each announcing its issuer under {@value #PUBLIC} whatever address it is read at (as Charm does), and the public key of a pair made at start.
+ * organization, each announcing its issuer under {@value #PUBLIC} whatever address it is read at (as Charm does), and the public key of a P-256 pair made at start: tokens are signed ES256, the only algorithm of Charm.
  * Both realms publish the same key here (Charm gives each its own), so that only the issuer tells their tokens apart. Only the address of the server is
  * configured: every other OIDC property stays as {@code application.properties} writes it. A field of type {@link UnaryOperator} of the test receives the
  * signer (claims as JSON, compact token).
@@ -41,6 +41,8 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
     /** The issuer the realm of the organization acme announces. */
     static final String ORG_ISSUER = PUBLIC + "/realms/org-acme";
 
+    private static final int COORDINATE_BYTES = 32;
+
     private static final String KID = "local-test-key";
 
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
@@ -53,8 +55,8 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
     public Map<String, String> start() {
 
         try {
-            final KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-            generator.initialize(2048);
+            final KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+            generator.initialize(new ECGenParameterSpec("secp256r1"));
             keys = generator.generateKeyPair();
             server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         } catch (GeneralSecurityException e) {
@@ -68,7 +70,7 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
             final String certs = realm + "/protocol/openid-connect/certs";
             server.createContext(realm + "/.well-known/openid-configuration",
                     x -> answer(x, "{\"issuer\":\"" + issuer + "\",\"jwks_uri\":\"" + address + certs + "\"}"));
-            server.createContext(certs, x -> answer(x, jwks((RSAPublicKey) keys.getPublic())));
+            server.createContext(certs, x -> answer(x, jwks((ECPublicKey) keys.getPublic())));
         }
         server.start();
         return Map.of("GLUONIFY_SERVICE_CHARM_URL", address);
@@ -90,8 +92,8 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
     private String sign(final String claims) {
 
         try {
-            final String body = b64("{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"" + KID + "\"}") + "." + b64(claims);
-            final Signature signature = Signature.getInstance("SHA256withRSA");
+            final String body = b64("{\"alg\":\"ES256\",\"typ\":\"JWT\",\"kid\":\"" + KID + "\"}") + "." + b64(claims);
+            final Signature signature = Signature.getInstance("SHA256withECDSAinP1363Format");
             signature.initSign(keys.getPrivate());
             signature.update(body.getBytes(StandardCharsets.US_ASCII));
             return body + "." + B64.encodeToString(signature.sign());
@@ -100,17 +102,20 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
         }
     }
 
-    private static String jwks(final RSAPublicKey key) {
+    private static String jwks(final ECPublicKey key) {
 
-        return "{\"keys\":[{\"kty\":\"RSA\",\"use\":\"sig\",\"alg\":\"RS256\",\"kid\":\"" + KID + "\",\"n\":\"" + unsigned(key.getModulus()) + "\",\"e\":\""
-                + unsigned(key.getPublicExponent()) + "\"}]}";
+        return "{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"use\":\"sig\",\"alg\":\"ES256\",\"kid\":\"" + KID + "\",\"x\":\"" + coordinate(key.getW().getAffineX())
+                + "\",\"y\":\"" + coordinate(key.getW().getAffineY()) + "\"}]}";
     }
 
-    private static String unsigned(final BigInteger value) {
+    /** A coordinate on 32 bytes, as RFC 7518 wants it: without the sign byte, with its leading zeros. */
+    private static String coordinate(final BigInteger value) {
 
         final byte[] bytes = value.toByteArray();
-        final int sign = bytes[0] == 0 ? 1 : 0;
-        return B64.encodeToString(Arrays.copyOfRange(bytes, sign, bytes.length));
+        final byte[] padded = new byte[COORDINATE_BYTES];
+        final int length = Math.min(bytes.length, COORDINATE_BYTES);
+        System.arraycopy(bytes, bytes.length - length, padded, COORDINATE_BYTES - length, length);
+        return B64.encodeToString(padded);
     }
 
     private static String b64(final String text) {

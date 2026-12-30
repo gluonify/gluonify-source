@@ -105,7 +105,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 the Vue 3 interface (Vite + vitest), built by Quinoa
   src/auth.js                   sign-in with Charm (authorization code + PKCE) through the kit @gluonify/ui
   vendor/gluonify-ui/           embedded copy of the kit (gluonify-ui/scripts/sync-vendor.sh, never edited by hand)
-src/test/java/…                 213 Java tests; src/main/webui/src/*.test.js: 53 interface tests
+src/test/java/…                 214 Java tests; src/main/webui/src/*.test.js: 53 interface tests
 deploy/                         examples: AppSpec, domain, Photon webhook, Gdown database
 scripts/rename.py               renames the project
 ```
@@ -409,7 +409,7 @@ Declare it in `"uses"`: the platform provides `GLUONIFY_SERVICE_<APP>_URL` **and
 ## 8. Building
 
 ```bash
-mvn test                       # Java tests (213)
+mvn test                       # Java tests (214)
 mvn package                    # JVM: target/quarkus-app/; also builds the interface (Quinoa)
 ```
 
@@ -471,7 +471,7 @@ To update: same `PUT` (or a new build); replicas are replaced **one by one**. To
 ## 10. Testing
 
 ```bash
-mvn test                                 # 213 Java tests
+mvn test                                 # 214 Java tests
 cd src/main/webui && npm install && npm test   # 53 interface tests
 ```
 
@@ -481,6 +481,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` is public and empty without a client; Charm's public endpoints derived from the issuer, never from the internal `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` against the realm: one startup warning on a mismatch (variables and realm parts only, no address), none on a match (case, trailing slash, default port, public or internal address), without realm or without override; malformed values warn without throwing; the override still wins and nothing reaches a client; one warning for `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | really signed tokens against a local stand-in for Charm: without an issuer variable the application starts and accepts only the issuer Charm announces (platform realm, organization's realm), 401 for another issuer or none; with the variable, only its value |
+| `TokenAlgorithmTest` | 1 | Charm signs ES256 only: a restriction of the token's algorithm in `application.properties` that excludes it is refused |
 | `FileNoteStoreTest` | 15 | new files never renamed, ordering, two replicas on the same folder, missing or corrupt files ignored, a disk that does not answer is an error, a note deleted on another node is given time to leave the listing, identifiers never paths |
 | `GraphNoteStoreTest` | 10 | against a fake Gdown: path, authentication, **parameterized** statement, row reading, failure, a body that stalls or is too large, a long error cut |
 | `NoteStoresTest` | 3 | storage selection: `auto` gives `gdown` when `GLUONIFY_GDOWN_DATABASE` is provided, `memory` otherwise; an explicit value wins |

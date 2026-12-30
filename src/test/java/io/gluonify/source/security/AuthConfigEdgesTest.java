@@ -58,6 +58,8 @@ class AuthConfigEdgesTest {
         assertEquals("https://c", AuthConfigResource.endpointBase("https://c", "https://c/realms/"));
         assertEquals("https://c", AuthConfigResource.endpointBase("https://c", "https://c/realms///"));
         assertEquals("https://c/realms/org-a", AuthConfigResource.endpointBase("https://c", "https://c/realms/org-a///"));
+        assertEquals("https://c/realms/org-a", AuthConfigResource.endpointBase("https://c", "http://charm:8080/realms/org-a/?a=b"), "a query is not part of the realm");
+        assertEquals("https://c/realms/org-a", AuthConfigResource.endpointBase("https://c", "http://charm:8080/realms/org-a#f"), "nor is a fragment");
     }
 
     @Test
