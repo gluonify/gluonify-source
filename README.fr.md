@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interface Vue 3 (Vite + vitest), construite par Quinoa
   src/auth.js                   connexion avec Charm (code d'autorisation + PKCE) par le kit @gluonify/ui
   vendor/gluonify-ui/           copie embarquée du kit (gluonify-ui/scripts/sync-vendor.sh, jamais modifiée à la main)
-src/test/java/…                 214 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
+src/test/java/…                 226 tests Java ; src/main/webui/src/*.test.js : 53 tests d'interface
 deploy/                         exemples : AppSpec, domaine, webhook Photon, base Gdown
 scripts/rename.py               renomme le projet
 ```
@@ -222,6 +222,8 @@ curl -s -X PUT "$CHARM_URL/v1/admin/clients/source-ui" -H "Authorization: Bearer
 **Les rôles** `source:read` et `source:write` sont donnés aux comptes, comptes clients compris (les rôles d'une application ne sont pas des `gluonify:*`, Charm permet donc de les créer et de les donner) : `PUT /v1/admin/roles/source:read` (et `source:write`), puis `PUT /v1/admin/users/<id>/roles`. Charm met tous les rôles du compte dans le jeton : se déconnecter et se reconnecter après un changement.
 
 **En local**, le profil `dev` fournit l'identité « dev » (voir [`DevAuthentication`](src/main/java/io/gluonify/source/security/DevAuthentication.java)) ; **dans les tests**, `@TestSecurity`. Jamais d'identité de ce genre en production : elle est compilée seulement dans le profil `dev`.
+
+**Ce que le journal ne contient jamais.** Un jeton refusé et un corps de requête illisible ne sont pas écrits dans le journal, même avec tout le journal à DEBUG (`QUARKUS_LOG_LEVEL=DEBUG`) : `application.properties` retient les catégories qui les écriraient, `io.quarkus.oidc.runtime.OidcProvider` (ERROR), `io.vertx.ext.web.RoutingContext`, `io.quarkus.oidc.runtime.OidcProviderClientImpl`, `org.jboss.resteasy.reactive.server.handlers.RequestDeserializeHandler` et `WebApplicationException` (INFO). La requête est toujours refusée (401, 400). N'abaissez pas une de ces catégories par son nom, même un instant par une variable d'environnement : des jetons et des morceaux de requêtes seraient de nouveau dans le journal. Gardez ces lignes dans votre propre application.
 
 ## 7. S'interfacer avec les services de Gluonify
 
@@ -405,7 +407,7 @@ Déclarez-la dans `"uses"` : la plateforme fournit `GLUONIFY_SERVICE_<APP>_URL` 
 ## 8. Construire
 
 ```bash
-mvn test                       # tests Java (214)
+mvn test                       # tests Java (226)
 mvn package                    # JVM : target/quarkus-app/ ; construit aussi l'interface (Quinoa)
 ```
 
@@ -467,7 +469,7 @@ Mettre à jour : même `PUT` (ou nouveau build) ; les répliques sont remplacée
 ## 10. Tester
 
 ```bash
-mvn test                                 # 214 tests Java
+mvn test                                 # 226 tests Java
 cd src/main/webui && npm install && npm test   # 53 tests d'interface
 ```
 
@@ -478,6 +480,7 @@ cd src/main/webui && npm install && npm test   # 53 tests d'interface
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` face au realm : un avertissement au démarrage en cas de désaccord (variables et parties realm seulement, aucune adresse), aucun en cas d'accord (casse, barre finale, port par défaut, adresse publique ou interne), sans realm ou sans surcharge ; une valeur malformée avertit sans lever d'exception ; la surcharge l'emporte toujours et rien n'atteint un client ; un avertissement pour `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | jetons réellement signés, face à un substitut local de Charm : sans variable d'émetteur, l'application démarre et n'accepte que l'émetteur annoncé par Charm (realm de la plateforme, realm d'une organisation), 401 pour un autre émetteur ou sans émetteur ; avec la variable, seulement sa valeur |
 | `TokenAlgorithmTest` | 1 | Charm ne signe qu'en ES256 : une restriction de l'algorithme du jeton dans `application.properties` qui l'exclut est refusée |
+| `RefusedTokenDebugLogTest` / `UnreadableInputLogTest` | 4 + 8 | tout le journal à DEBUG : aucune catégorie n'écrit une partie d'un jeton (signature fausse, autre audience, pas un JWT, accepté), d'un corps de requête illisible ou d'une clé de webhook |
 | `FileNoteStoreTest` | 15 | fichiers neufs jamais renommés, ordre, deux répliques sur le même dossier, fichiers absents ou corrompus ignorés, un disque qui ne répond pas est une erreur, une note supprimée sur un autre nœud a le temps de quitter la liste, identifiants jamais des chemins |
 | `GraphNoteStoreTest` | 10 | contre un faux Gdown : chemin, authentification, instruction **paramétrée**, lecture des lignes, échec, corps qui se fige ou trop grand, erreur longue coupée |
 | `NoteStoresTest` | 3 | choix du stockage : `auto` donne `gdown` quand `GLUONIFY_GDOWN_DATABASE` est fourni, `memory` sinon ; une valeur explicite l'emporte |

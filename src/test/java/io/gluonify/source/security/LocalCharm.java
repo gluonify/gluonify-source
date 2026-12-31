@@ -26,7 +26,7 @@ import java.util.function.UnaryOperator;
  * organization, each announcing its issuer under {@value #PUBLIC} whatever address it is read at (as Charm does), and the public key of a P-256 pair made at start: tokens are signed ES256, the only algorithm of Charm.
  * Both realms publish the same key here (Charm gives each its own), so that only the issuer tells their tokens apart. Only the address of the server is
  * configured: every other OIDC property stays as {@code application.properties} writes it. A field of type {@link UnaryOperator} of the test receives the
- * signer (claims as JSON, compact token).
+ * signer (claims as JSON, compact token). With the argument {@value #INTROSPECTION}, both realms also advertise an introspection that knows no token.
  *
  * @author David CABILLIC
  */
@@ -41,6 +41,9 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
     /** The issuer the realm of the organization acme announces. */
     static final String ORG_ISSUER = PUBLIC + "/realms/org-acme";
 
+    /** Argument of the resource, {@code true} or absent. */
+    static final String INTROSPECTION = "introspection";
+
     private static final int COORDINATE_BYTES = 32;
 
     private static final String KID = "local-test-key";
@@ -50,6 +53,14 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
     private HttpServer server;
 
     private KeyPair keys;
+
+    private boolean introspection;
+
+    @Override
+    public void init(final Map<String, String> args) {
+
+        introspection = Boolean.parseBoolean(args.get(INTROSPECTION));
+    }
 
     @Override
     public Map<String, String> start() {
@@ -68,8 +79,11 @@ public class LocalCharm implements QuarkusTestResourceLifecycleManager {
         for (final String issuer : List.of(ISSUER, ORG_ISSUER)) {
             final String realm = issuer.substring(PUBLIC.length());
             final String certs = realm + "/protocol/openid-connect/certs";
+            final String introspect = realm + "/introspect";
+            final String advertised = introspection ? ",\"introspection_endpoint\":\"" + address + introspect + "\"" : "";
             server.createContext(realm + "/.well-known/openid-configuration",
-                    x -> answer(x, "{\"issuer\":\"" + issuer + "\",\"jwks_uri\":\"" + address + certs + "\"}"));
+                    x -> answer(x, "{\"issuer\":\"" + issuer + "\",\"jwks_uri\":\"" + address + certs + "\"" + advertised + "}"));
+            server.createContext(introspect, x -> answer(x, "{\"active\":false}"));
             server.createContext(certs, x -> answer(x, jwks((ECPublicKey) keys.getPublic())));
         }
         server.start();
