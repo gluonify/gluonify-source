@@ -406,7 +406,7 @@ Declare it in `"uses"`: the platform provides `GLUONIFY_SERVICE_<APP>_URL` **and
 ### Static sites and domains
 
 - **Field** serves a static site (ZIP) on your domain; nothing to code in this service.
-- **Your domain**: `PUT /domains/<name>` on Higgs's API (see [`deploy/domain.json`](deploy/domain.json)) routes a path to the application and applies **policies**: Charm token (audience, roles), rate limits, CORS, address lists. The HTTPS certificate is obtained automatically. The token policy (`auth`) only accepts tokens of the platform realm: for an application of an organization, whose users have tokens of `org-<org>`, remove `auth` from the file (the application checks its tokens itself). Its audience is `gluonify-<name>`.
+- **Your domain**: `PUT /domains/<name>` on Higgs's API (see [`deploy/domain.json`](deploy/domain.json)) routes a path to the application and applies **policies**: Charm token (audience, roles), rate limits, CORS, address lists. The HTTPS certificate is obtained automatically. The example sets a rate limit and no token policy: the application checks its tokens itself. The token policy (`auth`) only accepts tokens of the platform realm, and on the path `/` it also asks for a token on the pages of the interface: do not add it for an application with an interface, nor for one of an organization, whose users have tokens of `org-<org>`. Where it suits (an API for tokens of the platform realm), its audience is `gluonify-<name>`.
 
 ## 8. Building
 
@@ -500,7 +500,7 @@ cd src/main/webui && npm install && npm test   # 53 interface tests
 | `InvoiceMappingTest` / `DocumentErrorsTest` | 3 + 7 | your invoice → the payload of the template (amounts, defaults, safe file name); every Crystallon failure → a status |
 | `DocumentsReflectionTest` | 1 | native guard: every record of the generated payload is registered for reflection |
 | `CrystallonTemplateFileTest` | 1 | the Crystallon template of the repository (`crystallon/templates/gluonify-invoice.json`): valid JSON, the exact name the generated code calls, the same top-level fields as the generated payload (the `SCHEMA_SHA256` fingerprint is computed by Crystallon only) |
-| `DeploySpecsTest` | 3 | the specs of `deploy/` use current names (`uses`, `SOURCE_STORE`), name an organization and override none of the injected OIDC values; the audience of `deploy/domain.json` is the application's; `gluonify.json` (read by the builder) declares only what the SDK cannot detect (`charm`, `gdown`) and, with the inferred `crystallon` (marker on the classpath), gives the same `uses` as `deploy/appspec.json` |
+| `DeploySpecsTest` | 3 | the specs of `deploy/` use current names (`uses`, `SOURCE_STORE`), name an organization and override none of the injected OIDC values; `deploy/domain.json` limits the rate and asks for no token; `gluonify.json` (read by the builder) declares only what the SDK cannot detect (`charm`, `gdown`) and, with the inferred `crystallon` (marker on the classpath), gives the same `uses` as `deploy/appspec.json` |
 | `UsageContractTest` | 8 | `GET /q/usage` (`gluonify-usage/1`): the five common checks of the SDK (shape, 401 without a token, 403 without the role, no secret, no-store), then the product role `gluonify:source:usage:read`, the common role `gluonify:usage:read`, `attribution: none` |
 
 An API test is copied from `NotesResourceTest`; a storage test from `FileNoteStoreTest` (without starting Quarkus: fast).

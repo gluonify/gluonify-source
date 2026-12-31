@@ -1,7 +1,6 @@
 {
   "routes": [{ "path": "/", "app": "gluonify-source" }],
   "policy": {
-    "auth": { "audience": "gluonify-gluonify-source" },
     "limits": [{ "window": "minute", "max": 120 }]
   }
 }

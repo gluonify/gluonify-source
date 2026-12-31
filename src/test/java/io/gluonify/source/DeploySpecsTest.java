@@ -59,13 +59,17 @@ class DeploySpecsTest {
         }
     }
 
-    /** The audience the platform gives an application is {@code gluonify-<name>}, whatever the name: a policy that names another one lets no token through. */
+    /**
+     * The policy of the example limits the rate and asks for no token: Higgs would accept the tokens of the platform's realm only, not those of an organization, and would
+     * ask for one on the pages of the interface too. The application checks its tokens itself.
+     */
     @Test
-    void theDomainsPolicyNamesTheAudienceOfTheApplicationItRoutesTo() throws IOException {
+    void theDomainLimitsTheRateAndLeavesTheTokensToTheApplication() throws IOException {
 
         final JsonNode domain = JSON.readTree(Files.readString(Path.of("deploy/domain.json")));
-        final String app = domain.path("routes").path(0).path("app").asString("");
-        assertEquals("gluonify-" + app, domain.path("policy").path("auth").path("audience").asString(""));
+        assertFalse(domain.path("policy").has("auth"), "a token policy on the domain");
+        assertFalse(domain.path("policy").path("limits").isEmpty(), "a rate limit on the domain");
+        domain.path("routes").forEach(r -> assertFalse(r.path("policy").has("auth"), "a token policy on the route " + r.path("path")));
     }
 
     /**
