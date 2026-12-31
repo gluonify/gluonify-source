@@ -18,8 +18,8 @@ import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
 /**
- * With the whole log at DEBUG, no category writes any part of a bearer token: a JWT whose signature is wrong, one for another audience, a bearer that is not a JWT
- * (the OIDC server advertises introspection here) and one that is accepted. The tokens are verified for real, against {@link LocalCharm}.
+ * With the whole log at DEBUG, no category writes any part of a bearer token: a JWT whose signature is wrong, one for another audience, one with a damaged part, a
+ * bearer that is not a JWT (the OIDC server advertises introspection here) and one that is accepted. The tokens are verified for real, against {@link LocalCharm}.
  *
  * @author David CABILLIC
  */
@@ -29,6 +29,9 @@ class RefusedTokenDebugLogTest {
 
     /** Made up; not a JWT. */
     private static final String OPAQUE = "Zq7Marker-Xw9Rest-0123456789";
+
+    /** Made up; a subject, looked for in the decoded claims. */
+    private static final String SUBJECT = "Zq7Subject";
 
     /** Injected by {@link LocalCharm}. */
     UnaryOperator<String> signer;
@@ -57,6 +60,12 @@ class RefusedTokenDebugLogTest {
         }
     }
 
+    /** Good in everything. */
+    private static String claims() {
+
+        return TokenIssuerTest.claims(LocalCharm.ISSUER).replace("\"ada\"", "\"" + SUBJECT + "\"");
+    }
+
     /** The client of the JDK, because the one of RestAssured writes its own requests in the log. */
     private int status(final String token) throws IOException, InterruptedException {
 
@@ -72,13 +81,14 @@ class RefusedTokenDebugLogTest {
 
             assertTrue(log.isAtDebug());
             assertEquals(List.of(), log.categoriesWriting(token.split("[.]")), "categories that write a part of the token");
+            assertEquals(List.of(), log.categoriesWriting(SUBJECT), "categories that write the decoded claims");
         }
     }
 
     @Test
     void aTokenWhoseSignatureIsWrong() throws Exception {
 
-        final String good = signer.apply(TokenIssuerTest.claims(LocalCharm.ISSUER));
+        final String good = signer.apply(claims());
         final String other = signer.apply(TokenIssuerTest.claims(LocalCharm.ORG_ISSUER));
         answeredInSilence(401, good.substring(0, good.lastIndexOf('.')) + other.substring(other.lastIndexOf('.')));
     }
@@ -86,7 +96,26 @@ class RefusedTokenDebugLogTest {
     @Test
     void aTokenForAnotherAudience() throws Exception {
 
-        answeredInSilence(401, signer.apply(TokenIssuerTest.claims(LocalCharm.ISSUER).replace("gluonify-source", "gluonify-other")));
+        answeredInSilence(401, signer.apply(claims().replace("gluonify-source", "gluonify-other")));
+    }
+
+    @Test
+    void aTokenWhosePayloadIsNotBase64() throws Exception {
+
+        answeredInSilence(401, signer.apply(claims()).replaceFirst("[.]", ".*"));
+    }
+
+    @Test
+    void aTokenWhosePayloadIsNotJson() throws Exception {
+
+        answeredInSilence(401, signer.apply(claims().replace("}", "")));
+    }
+
+    @Test
+    void aTokenWhoseSignatureIsCut() throws Exception {
+
+        final String good = signer.apply(claims());
+        answeredInSilence(401, good.substring(0, good.length() - 4));
     }
 
     @Test
@@ -98,6 +127,6 @@ class RefusedTokenDebugLogTest {
     @Test
     void anAcceptedToken() throws Exception {
 
-        answeredInSilence(200, signer.apply(TokenIssuerTest.claims(LocalCharm.ISSUER)));
+        answeredInSilence(200, signer.apply(claims()));
     }
 }

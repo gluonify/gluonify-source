@@ -101,7 +101,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 la interfaz Vue 3 (Vite + vitest), construida por Quinoa
   src/auth.js                   inicio de sesión con Charm (código de autorización + PKCE) mediante el kit @gluonify/ui
   vendor/gluonify-ui/           copia incluida del kit (gluonify-ui/scripts/sync-vendor.sh, nunca se edita a mano)
-src/test/java/…                 226 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
+src/test/java/…                 229 pruebas Java; src/main/webui/src/*.test.js: 53 pruebas de interfaz
 deploy/                         ejemplos: AppSpec, dominio, webhook de Photon, base Gdown
 scripts/rename.py               renombra el proyecto
 ```
@@ -223,7 +223,7 @@ curl -s -X PUT "$CHARM_URL/v1/admin/clients/source-ui" -H "Authorization: Bearer
 
 **En local**, el perfil `dev` proporciona la identidad «dev» (véase [`DevAuthentication`](src/main/java/io/gluonify/source/security/DevAuthentication.java)); **en las pruebas**, `@TestSecurity`. Nunca una identidad de este tipo en producción: solo se compila en el perfil `dev`.
 
-**Lo que el registro nunca contiene.** Un token rechazado y un cuerpo de petición ilegible no se escriben en el registro, ni siquiera con todo el registro en DEBUG (`QUARKUS_LOG_LEVEL=DEBUG`): `application.properties` retiene las categorías que los escribirían, `io.quarkus.oidc.runtime.OidcProvider` (ERROR), `io.vertx.ext.web.RoutingContext`, `io.quarkus.oidc.runtime.OidcProviderClientImpl`, `org.jboss.resteasy.reactive.server.handlers.RequestDeserializeHandler` y `WebApplicationException` (INFO). La petición se sigue rechazando (401, 400). No baje una de estas categorías por su nombre, ni un momento con una variable de entorno: habría de nuevo tokens y trozos de peticiones en el registro. Conserve estas líneas en su propia aplicación.
+**Lo que el registro nunca contiene.** Un token rechazado y un cuerpo de petición ilegible no se escriben en el registro, ni siquiera con todo el registro en DEBUG (`QUARKUS_LOG_LEVEL=DEBUG`): `application.properties` retiene las categorías que los escribirían, `io.quarkus.oidc.runtime.OidcProvider` (ERROR), `io.vertx.ext.web.RoutingContext`, `io.quarkus.oidc.runtime.OidcProviderClientImpl`, `io.quarkus.oidc.common.runtime.OidcCommonUtils`, `org.jboss.resteasy.reactive.server.handlers.RequestDeserializeHandler` y `WebApplicationException` (INFO). La petición se sigue rechazando (401, 400). No baje una de estas categorías por su nombre, ni un momento con una variable de entorno: habría de nuevo tokens y trozos de peticiones en el registro. Conserve estas líneas en su propia aplicación.
 
 ## 7. Interactuar con los servicios de Gluonify
 
@@ -407,7 +407,7 @@ Declárela en `"uses"`: la plataforma proporciona `GLUONIFY_SERVICE_<APP>_URL` *
 ## 8. Construir
 
 ```bash
-mvn test                       # pruebas Java (226)
+mvn test                       # pruebas Java (229)
 mvn package                    # JVM: target/quarkus-app/; construye también la interfaz (Quinoa)
 ```
 
@@ -469,7 +469,7 @@ Actualizar: el mismo `PUT` (o un nuevo build); las réplicas se sustituyen **una
 ## 10. Probar
 
 ```bash
-mvn test                                 # 226 pruebas Java
+mvn test                                 # 229 pruebas Java
 cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 ```
 
@@ -480,7 +480,7 @@ cd src/main/webui && npm install && npm test   # 53 pruebas de interfaz
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 23 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` frente al realm: un aviso al arrancar si no coinciden (solo variables y partes de realm, ninguna dirección), ninguno si coinciden (mayúsculas, barra final, puerto por defecto, dirección pública o interna), sin realm o sin sobrescritura; un valor mal formado avisa sin lanzar excepción; la sobrescritura sigue ganando y nada llega a un cliente; un aviso para `any` |
 | `TokenIssuerTest` / `TokenIssuerRealmTest` / `TokenIssuerSetTest` | 5 + 2 + 1 | tokens firmados de verdad frente a un sustituto local de Charm: sin variable de emisor, la aplicación arranca y solo acepta el emisor que Charm anuncia (realm de la plataforma, realm de una organización), 401 para otro emisor o sin emisor; con la variable, solo su valor |
 | `TokenAlgorithmTest` | 1 | Charm solo firma con ES256: se rechaza una restricción del algoritmo del token en `application.properties` que lo excluya |
-| `RefusedTokenDebugLogTest` / `UnreadableInputLogTest` | 4 + 8 | todo el registro en DEBUG: ninguna categoría escribe una parte de un token (firma incorrecta, otra audiencia, no es un JWT, aceptado), de un cuerpo de petición ilegible o de una clave de webhook |
+| `RefusedTokenDebugLogTest` / `UnreadableInputLogTest` | 7 + 8 | todo el registro en DEBUG: ninguna categoría escribe una parte de un token (firma incorrecta, parte dañada, otra audiencia, no es un JWT, aceptado), de un cuerpo de petición ilegible o de una clave de webhook |
 | `FileNoteStoreTest` | 15 | archivos nuevos nunca renombrados, orden, dos réplicas sobre la misma carpeta, archivos ausentes o corruptos ignorados, un disco que no responde es un error, se espera a que desaparezca una nota eliminada en otro nodo, identificadores que nunca son rutas |
 | `GraphNoteStoreTest` | 10 | contra un Gdown falso: ruta, autenticación, instrucción **parametrizada**, lectura de las filas, fallo, cuerpo que se detiene o demasiado grande, error largo recortado |
 | `NoteStoresTest` | 3 | elección del almacenamiento: `auto` da `gdown` cuando se proporciona `GLUONIFY_GDOWN_DATABASE`, `memory` si no; un valor explícito manda |
